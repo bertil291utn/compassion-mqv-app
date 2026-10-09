@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MQV 16-18 años</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div><p class="eyebrow">MUSHUK KAWSAY · 2026–2027</p><h1>MQV 16-18 años</h1></div>
+    </header>
+    <main>
+      <section class="search-panel">
+        <label for="search">Buscar beneficiario</label>
+        <div class="search-row"><input id="search" autocomplete="off" placeholder="Nombre, apellido o código (ej. 0657)" /><button id="clear-search" class="secondary">Limpiar</button></div>
+        <details class="filter-disclosure"><summary aria-label="Mostrar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg> Filtros</summary><div class="filters"><div><label for="age-min">Edad desde</label><input id="age-min" type="number" min="0" placeholder="Todas" /></div><div><label for="age-max">Edad hasta</label><input id="age-max" type="number" min="0" placeholder="Todas" /></div><div><label for="housing">Lugar de vivienda</label><select id="housing"></select></div><div><label for="level">Nivel</label><select id="level"></select></div><div><label for="gender">Género</label><select id="gender"></select></div></div></details>
+      </section>
+      <div class="workspace">
+        <section class="result-panel"><div class="section-heading"><div><h2>Directorio de alumnos</h2><span id="result-count" aria-live="polite"></span></div><div class="view-switch"><button id="cards-view" aria-pressed="true">Tarjetas</button><button id="table-view" class="secondary" aria-pressed="false">Tabla</button></div></div><div id="results" class="results"></div></section>
+      </div>
+      <details class="support-summary"><summary>Apoyos y entregas</summary><section class="summary" id="summary" aria-label="Resumen"></section></details>
+    </main>
+    <footer class="page-footer"><a href="/api/export">Exportar respaldo CSV</a></footer>
+    <dialog id="student-dialog" aria-label="Ficha del alumno"><div class="drawer-top"><span>Ficha del alumno</span><button id="close-detail" class="secondary" aria-label="Cerrar ficha">Cerrar ✕</button></div><section id="detail" class="detail"></section></dialog>
+    <template id="detail-template">
+      <div class="detail-header"><div><p class="eyebrow" id="detail-code"></p><h2 id="detail-name"></h2><p id="detail-level"></p></div><div class="support-badge" id="detail-support"></div></div>
+      <section class="checklist"><h3>Checklist de atención</h3><div id="checklist-items" class="checklist-items"></div><p class="hint">Es informativo: las entregas no se bloquean aunque falte un requisito.</p></section>
+      <section class="shoe-details"><h3>Zapato solicitado</h3><div id="shoe-details-content" class="shoe-details-content"></div></section>
+      <section class="delivery-actions"><h3>Entregas</h3><div class="delivery-grid"><div><p id="ticket-status"></p><button id="deliver-ticket">Entregar ticket</button></div><div><p id="shoe-status"></p><label class="small-label" for="counterpart-paid">Contraparte pagada (USD)</label><div class="input-action"><input id="counterpart-paid" type="number" min="0" step="0.01" /><button id="save-counterpart" class="secondary" type="button">Guardar pago</button></div><span id="counterpart-required" class="hint"></span><label class="small-label" for="shoe-receiver">Quién recibe el zapato (opcional)</label><input id="shoe-receiver" placeholder="Nombre" /><button id="deliver-shoes">Entregar zapatos</button></div></div></section>
+      <form id="beneficiary-form"><h3>Editar ficha</h3><div id="form-fields" class="form-grid"></div><div class="form-actions"><button type="submit">Guardar cambios</button><span id="save-message" role="status"></span></div></form>
+    </template>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
