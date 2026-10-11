@@ -1,4 +1,34 @@
 /* Directorio y ficha de alumnos */
+.subtabs { display:flex; gap:8px; margin:16px 0 24px; }
+.subtabs button { color:var(--muted); background:#e7efeb; }
+.subtabs button[aria-pressed="true"] { color:white; background:var(--accent); }
+.event-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:18px; }
+.event-tile { display:flex; flex-direction:column; align-items:flex-start; gap:10px; color:var(--ink); text-align:left; min-width:240px; }
+.event-tile p,.event-tile h3 { margin:0; }
+.event-tile > span:last-child { color:var(--accent); font-size:.8rem; }
+.event-tile:hover { border-color:var(--accent); }
+.event-badge { font-size:.75rem; background:#e7efeb; border-radius:20px; padding:5px 10px; }
+#event-back { margin-bottom:18px; }
+#new-event > label { display:block; margin-top:16px; }
+[hidden] { display:none !important; }
+body { padding-bottom:85px; }
+.bottom-nav { position:fixed; bottom:0; left:0; right:0; z-index:3; display:flex; justify-content:center; gap:12px; padding:12px; background:white; border-top:1px solid var(--line); }
+.bottom-nav button { background:transparent; color:var(--muted); display:flex; align-items:center; gap:9px; padding:8px 16px; border-radius:16px; transition:background .15s,color .15s; }
+.nav-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:12px; background:#eef3f0; }
+.nav-icon svg { width:25px; height:25px; }
+.bottom-nav button[data-page="events"] .nav-icon { background:#f0ebfb; color:#7756a6; }
+.bottom-nav button[data-page="attendance"] .nav-icon { background:#e6f1fb; color:#397da4; }
+.bottom-nav button[aria-current="page"] { color:var(--accent); background:#e4efe8; font-weight:700; }
+.bottom-nav button[aria-current="page"] .nav-icon { color:white; background:var(--accent); box-shadow:0 3px 8px #17332a20; }
+@media(max-width:450px) { .bottom-nav { gap:6px; padding:8px; } .bottom-nav button { flex:1; flex-direction:column; gap:3px; padding:5px; font-size:.75rem; } .nav-icon { height:32px; width:36px; } }
+.event-card { background:white; border:1px solid var(--line); padding:22px; border-radius:16px; }
+.event-summary { background:#edf4f0; padding:12px; margin:18px 0; border-radius:12px; }
+fieldset { border:0; padding:0; min-width:0; }
+fieldset:disabled { opacity:.8; }
+.attendance-actions { display:flex; gap:10px; flex-wrap:wrap; margin:18px 0; }
+.attendance-row { display:flex; align-items:center; gap:12px; padding:14px; border-bottom:1px solid var(--line); }
+.attendance-row input { width:20px; height:20px; flex-shrink:0; }
+#attendance-history { display:flex; flex-wrap:wrap; gap:8px; }
 .photo-options { flex:1; min-width:0; display:grid; gap:8px; }
 .photo-options label:not(:first-child) { margin-top:12px; }
 #photo-status { font-size:.8rem; color:var(--muted); }

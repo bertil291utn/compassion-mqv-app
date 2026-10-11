@@ -1,0 +1,137 @@
+import { fields, buildInput, api, escapeHtml as esc } from './app.js';
+const $ = s=>document.querySelector(s);
+let attendanceDirty=false, attendanceDate='', students=[], selected=new Set(), savedSelection=new Set(), version=0;
+let eventDirty=false;
+let eventTab='activo';
+let attendanceMode='new';
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const eventFields=[...fields.slice(12).filter(([f])=>f!=='observaciones_personales'),['contraparte_pagada','Contraparte pagada (USD)','number']];
+const guard=()=>!(attendanceDirty||eventDirty)||confirm('Hay cambios sin guardar. ¿Descartarlos?');
+for(const button of document.querySelectorAll('[data-page]')) button.addEventListener('click',async()=>{
+  if(!guard())return;
+  attendanceDirty=eventDirty=false;
+  for(const name of ['home','events','attendance']) $('#'+name+'-page').hidden=name!==button.dataset.page;
+  document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',b===button?'page':'false'));
+  try { if(button.dataset.page==='events')await loadEvents(); if(button.dataset.page==='attendance')await loadAttendance(); } catch(e){alert(e.message);}
+});
+async function loadEvents(){
+  const events=await api('/api/events');
+  document.querySelectorAll('[data-event-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.eventTab===eventTab)));
+  $('#events-content').innerHTML=`<div class="event-cards">${events.filter(e=>e.estado===eventTab).map(e=>`<button class="event-card event-tile" data-event-id="${e.id}"><span class="event-badge">${e.estado==='activo'?'Activo':'Archivado'}</span><h3>${esc(e.nombre)}</h3><p>${esc(e.fecha_creacion)}${e.fecha_estimada?' · estimada':''}</p><p>${e.participantes} alumnos</p><span>Ver ficha →</span></button>`).join('')||'<p>No hay eventos en esta pestaña.</p>'}</div>`;
+  document.querySelectorAll('[data-event-id]').forEach(b=>b.onclick=()=>openEvent(b.dataset.eventId).catch(e=>alert(e.message)));
+}
+document.querySelectorAll('[data-event-tab]').forEach(b=>b.onclick=()=>{if(!guard())return;eventDirty=false;eventTab=b.dataset.eventTab;loadEvents().catch(e=>alert(e.message));});
+$('#event-create').onclick=async()=>{
+  if(!guard())return;eventDirty=false;
+  try{
+    const people=await api('/api/beneficiaries');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));
+    $('#events-content').innerHTML=`<form id="new-event" class="event-card"><h3>Crear evento</h3><label for="new-event-name">Nombre</label><input id="new-event-name" name="nombre" required maxlength="200" /><label for="new-event-notes">Notas generales</label><textarea id="new-event-notes" name="notas"></textarea><label for="new-event-date">Fecha</label><input id="new-event-date" name="fecha" type="date" required value="${today()}" /><h4>Alumnos participantes</h4><label class="attendance-row"><input id="event-select-all" type="checkbox" />Seleccionar todos</label>${people.map(r=>`<label class="attendance-row"><input name="alumnos" value="${esc(r.codigo_local)}" type="checkbox" />${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}</label>`).join('')}<div class="attendance-actions"><button type="submit">Crear evento</button><button type="button" id="cancel-event" class="secondary">Cancelar</button></div><p role="status"></p></form>`;
+    $('#new-event').oninput=()=>{eventDirty=true;};
+    $('#event-select-all').onchange=e=>{document.querySelectorAll('#new-event [name=alumnos]').forEach(c=>c.checked=e.target.checked);};
+    $('#cancel-event').onclick=()=>{if(!guard())return;eventDirty=false;loadEvents();};
+    $('#new-event').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type=submit]');const data=new FormData(form);button.disabled=true;try{const result=await api('/api/events',{method:'POST',body:JSON.stringify({nombre:data.get('nombre'),notas:data.get('notas'),fecha:data.get('fecha'),alumnos:data.getAll('alumnos')})});eventDirty=false;eventTab='activo';await openEvent(result.id);}catch(error){form.querySelector('[role=status]').textContent=error.message;}finally{button.disabled=false;}};
+  }catch(e){alert(e.message);}
+};
+async function openEvent(id){
+  const event=await api('/api/events/'+id);
+  const archived=event.estado==='archivado';
+  const total=key=>event.alumnos.reduce((n,r)=>n+Number(r.datos[key]||0),0);
+  $('#events-content').innerHTML=`<article class="event-card"><h3>${esc(event.nombre)}</h3><p>${esc(event.notas)}</p><p>Creación: 01/09/2026 · fecha estimada</p><p>${archived?'Archivado · solo consulta':'Activo · editable'} · ${event.alumnos.length} alumnos</p><button id="event-toggle" class="secondary">${archived?'Reactivar evento':'Archivar evento'}</button><div class="event-summary"><p>Apoyo económico: $${total('apoyo_escolar_usd').toFixed(2)}</p><p>Contraparte: $${total('contraparte_pagada').toFixed(2)} de $${total('contraparte_requerida_usd').toFixed(2)}</p><p>Tickets entregados: ${event.alumnos.filter(r=>r.datos.ticket_retirado==='Si').length} · Zapatos entregados: ${event.alumnos.filter(r=>r.datos.zapatos_retirados==='Si').length}</p></div><label for="event-search">Buscar participante</label><input id="event-search" placeholder="Nombre o código" /><div id="event-students"></div></article>`;
+  $('#events-content').insertAdjacentHTML('afterbegin','<button id="event-back" class="secondary">← Volver a eventos</button>');
+  $('#event-back').onclick=()=>{if(!guard())return;eventDirty=false;loadEvents();};
+  $('#events-content .event-card > p').textContent=`Notas generales del evento: ${event.notas || 'Sin notas'}`;
+  $('#events-content .event-card > p:nth-of-type(2)').textContent=`Fecha: ${event.fecha_creacion}${event.fecha_estimada?' · estimada':''}`;
+  if(event.id!==1)$('.event-summary').hidden=true;
+  $('#event-toggle').onclick=async()=>{if(!guard()||!confirm(archived?'¿Reactivar este evento para editar?':'¿Archivar y bloquear la edición?'))return; try{await api('/api/events/'+id,{method:'PUT',body:JSON.stringify({estado:archived?'activo':'archivado'})});eventDirty=false;eventTab=archived?'activo':'archivado';await loadEvents();}catch(e){alert(e.message);}};
+  for(const row of event.alumnos){
+    const detail=document.createElement('details'); detail.className='secondary-details'; detail.dataset.search=(row.codigo_local+' '+row.nombre_beneficiario).toLowerCase();
+    detail.innerHTML=`<summary>${esc(row.codigo_local)} · ${esc(row.nombre_beneficiario)}</summary><form><fieldset ${archived?'disabled':''}><legend>Apoyos, checklist y entregas</legend>${archived?'':'<div class="attendance-actions"><button type="button" data-delivery="ticket" class="secondary">Registrar entrega de ticket</button><button type="button" data-delivery="zapatos" class="secondary">Registrar entrega de zapatos</button></div>'}<div class="form-grid">${eventFields.map(([f,l,t])=>buildInput(f,l,t,row.datos[f])).join('')}</div>${archived?'':'<button type="submit">Guardar seguimiento</button>'}</fieldset><p role="status"></p></form>`;
+    // Each form has unique label targets, while field names remain stable.
+    if(event.id!==1){detail.querySelector('legend').textContent='Observaciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=buildInput('observaciones','Observaciones del alumno en este evento','textarea',row.datos.observaciones);}
+    detail.querySelectorAll('[id]').forEach(el=>{const old=el.id;el.id=row.codigo_local+'-'+old;detail.querySelector(`label[for="${old}"]`)?.setAttribute('for',el.id);});
+    detail.querySelector('form').oninput=()=>{detail.dataset.dirty='true';eventDirty=true;};
+    detail.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();const form=e.currentTarget,save=form.querySelector('[type=submit]');save.disabled=true;
+      try{
+        const data=Object.fromEntries(new FormData(form));
+        await api('/api/events/'+id+'/students/'+row.codigo_local,{method:'PUT',body:JSON.stringify(data)});
+        row.datos={...row.datos,...data};
+        $('.event-summary').innerHTML=`<p>Apoyo económico: $${total('apoyo_escolar_usd').toFixed(2)}</p><p>Contraparte: $${total('contraparte_pagada').toFixed(2)} de $${total('contraparte_requerida_usd').toFixed(2)}</p><p>Tickets entregados: ${event.alumnos.filter(r=>r.datos.ticket_retirado==='Si').length} · Zapatos entregados: ${event.alumnos.filter(r=>r.datos.zapatos_retirados==='Si').length}</p>`;
+        detail.dataset.dirty='false';eventDirty=!!$('#event-students').querySelector('[data-dirty="true"]');detail.querySelector('[role=status]').textContent='Guardado.';
+      }catch(error){detail.querySelector('[role=status]').textContent=error.message;}finally{save.disabled=false;}
+    };
+    detail.querySelectorAll('[data-delivery]').forEach(button=>button.onclick=()=>{
+      const kind=button.dataset.delivery;
+      const status=detail.querySelector(`[name="${kind}_retirado${kind==='zapatos'?'s':''}"]`);
+      if(!confirm(`¿Registrar entrega de ${kind} y guardar el seguimiento de este alumno?${status.value==='Si'?' Ya estaba entregado; se actualizará la fecha.':''}`))return;
+      const date=new Date();
+      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date);
+      const part=name=>parts.find(p=>p.type===name).value;
+      status.value='Si';
+      detail.querySelector(`[name="${kind}_fecha_retiro"]`).value=`${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+      detail.dataset.dirty='true';eventDirty=true;detail.querySelector('form').requestSubmit();
+    });
+    $('#event-students').append(detail);
+  }
+  $('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
+}
+const attendanceEditor=document.createElement('section');attendanceEditor.id='attendance-editor';attendanceEditor.hidden=true;
+const dateLabel=$('#attendance-page label');dateLabel.before(attendanceEditor);
+while(attendanceEditor.nextElementSibling?.tagName!=='H3')attendanceEditor.append(attendanceEditor.nextElementSibling);
+const historyPanel=document.createElement('section');historyPanel.id='attendance-history-panel';historyPanel.hidden=true;
+$('#attendance-page').append(historyPanel);historyPanel.append($('#attendance-page h3'),$('#attendance-history'));
+attendanceEditor.insertAdjacentHTML('beforebegin','<div class="subtabs"><button id="attendance-take-tab" aria-pressed="true">Tomar asistencia</button><button id="attendance-history-tab" aria-pressed="false">Listas tomadas</button></div><div id="attendance-start"><p>Inicia una lista nueva sin alumnos seleccionados.</p><button id="attendance-new">＋ Tomar lista nueva</button></div>');
+attendanceEditor.insertAdjacentHTML('afterbegin','<h3 id="attendance-editor-title">Nueva lista</h3>');
+$('#attendance-date').value=today();
+function attendanceTab(history){
+  $('#attendance-take-tab').setAttribute('aria-pressed',String(!history));$('#attendance-history-tab').setAttribute('aria-pressed',String(history));
+  historyPanel.hidden=!history;$('#attendance-start').hidden=history;attendanceEditor.hidden=true;
+}
+$('#attendance-new').onclick=()=>{if(!guard())return;startAttendance(today(),false).catch(e=>alert(e.message));};
+$('#attendance-take-tab').onclick=()=>{if(!guard())return;attendanceDirty=false;selected.clear();attendanceTab(false);};
+$('#attendance-history-tab').onclick=()=>{if(!guard())return;attendanceDirty=false;showAttendanceHistory().catch(e=>alert(e.message));};
+function renderAttendance(){
+  const visible=visibleStudents();
+  const filtered=$('#attendance-search').value.trim()!=='';
+  $('#attendance-all').textContent=filtered?'Seleccionar resultados':'Seleccionar todos';
+  $('#attendance-none').textContent=filtered?'Desmarcar resultados':'Limpiar selección';
+  $('#attendance-results').textContent=`${visible.length} de ${students.length} alumnos visibles`;
+  $('#attendance-list').innerHTML=visible.map(r=>`<label class="attendance-row"><input type="checkbox" value="${esc(r.codigo_local)}" ${selected.has(r.codigo_local)?'checked':''} /> <span>${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}</span></label>`).join('')||'<p>No se encontraron alumnos con esa búsqueda.</p>';
+  $('#attendance-list').onchange=e=>{e.target.checked?selected.add(e.target.value):selected.delete(e.target.value);attendanceDirty=true;updateCount();}; updateCount();
+}
+const searchText=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function visibleStudents(){const query=searchText($('#attendance-search').value.trim());return students.filter(r=>searchText(r.codigo_local+' '+r.nombre_beneficiario).includes(query));}
+$('#attendance-search').addEventListener('input',renderAttendance);
+function updateCount(){ attendanceDirty=selected.size!==savedSelection.size||[...selected].some(code=>!savedSelection.has(code)); $('#attendance-status').textContent=`${selected.size} de ${students.length} presentes${attendanceDirty?' · cambios sin guardar':''}`; }
+async function loadAttendance(){
+  ++version;attendanceDirty=false;selected.clear();savedSelection.clear();attendanceTab(false);
+}
+async function showAttendanceHistory(){
+  ++version;attendanceDirty=false;selected.clear();savedSelection.clear();attendanceTab(true);
+  const history=await api('/api/attendance');
+  $('#attendance-history').innerHTML=history.map(r=>`<button class="event-card event-tile" data-date="${r.fecha}"><strong>${r.fecha}</strong><p>${r.presentes.length} presentes</p><span>Ver lista →</span></button>`).join('')||'<p>Todavía no hay asistencias guardadas.</p>';
+  $('#attendance-history').querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>viewAttendance(b.dataset.date).catch(e=>alert(e.message)));
+}
+async function viewAttendance(date){
+  const [people,day]=await Promise.all([api('/api/beneficiaries'),api('/api/attendance/'+date)]);
+  $('#attendance-history').innerHTML=`<article class="event-card"><h3>Asistencia del ${date}</h3><p>${day.presentes.length} presentes</p><div class="attendance-actions"><button id="edit-attendance">Editar lista</button><button id="back-attendance" class="secondary">Volver a listas</button></div>${people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local)).map(r=>`<p>${day.presentes.includes(r.codigo_local)?'✓ Presente':'— No asistió'} · ${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}</p>`).join('')}</article>`;
+  $('#edit-attendance').onclick=()=>startAttendance(date,true).catch(e=>alert(e.message));$('#back-attendance').onclick=()=>showAttendanceHistory();
+}
+async function startAttendance(date,editing){
+  const token=++version;
+  attendanceMode=editing?'edit':'new';attendanceTab(false);$('#attendance-start').hidden=true;attendanceEditor.hidden=false;
+  $('#attendance-date').value=date;$('#attendance-date').disabled=editing;
+  $('#attendance-editor-title').textContent=editing?'Editar lista guardada':'Nueva lista';
+  $('#attendance-list').innerHTML='Cargando alumnos…';$('#attendance-save').disabled=true;
+  $('#attendance-all').disabled=$('#attendance-none').disabled=true;
+  const [people,day]=await Promise.all([api('/api/beneficiaries'),api('/api/attendance/'+date)]);if(token!==version)return;
+  students=people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));attendanceDate=date;attendanceDirty=false;
+  selected=new Set(editing?day.presentes:[]);savedSelection=new Set(selected);$('#attendance-search').value='';renderAttendance();
+  if(!editing&&day.guardada){$('#attendance-list').innerHTML='<p>Ya hay una lista guardada para esta fecha.</p><button id="open-existing-attendance" class="secondary">Abrir lista existente</button>';$('#open-existing-attendance').onclick=()=>{attendanceTab(true);viewAttendance(date);};$('#attendance-status').textContent='Elige otra fecha o abre la lista existente para editarla.';return;}
+  $('#attendance-save').disabled=false;$('#attendance-all').disabled=$('#attendance-none').disabled=false;
+}
+$('#attendance-date').onchange=()=>{if(!guard()){$('#attendance-date').value=attendanceDate;return;}if($('#attendance-date').value)startAttendance($('#attendance-date').value,false).catch(e=>alert(e.message));};
+$('#attendance-all').onclick=()=>{visibleStudents().forEach(r=>selected.add(r.codigo_local));renderAttendance();};
+$('#attendance-none').onclick=()=>{visibleStudents().forEach(r=>selected.delete(r.codigo_local));renderAttendance();};
+$('#attendance-save').onclick=async()=>{const button=$('#attendance-save');button.disabled=true;try{if(!attendanceDate||attendanceDate!==$('#attendance-date').value)throw new Error('Selecciona una fecha y espera a que cargue.');await api('/api/attendance/'+attendanceDate,{method:attendanceMode==='new'?'POST':'PUT',body:JSON.stringify({presentes:[...selected]})});attendanceDirty=false;selected.clear();savedSelection.clear();await showAttendanceHistory();}catch(e){alert(e.message);}finally{button.disabled=false;}};
+window.addEventListener('beforeunload',e=>{if(attendanceDirty||eventDirty){e.preventDefault();e.returnValue='';}});

@@ -11,7 +11,8 @@ const fields = [
   ['zapatos_incluidos', 'Incluye zapatos', 'select'], ['lista_utiles_incluida', 'Incluye lista de útiles', 'select'],
   ['talla_zapato', 'Talla de zapato', 'text'], ['tipo_zapato', 'Tipo de zapato', 'select-type'], ['modelo_zapato', 'Modelo de zapato', 'text'],
   ['zapatos_retirados', 'Zapatos retirados', 'select'], ['zapatos_receptor', 'Quién recibió zapatos', 'text'], ['zapatos_fecha_retiro', 'Fecha/hora de zapatos', 'datetime-local'],
-  ['observaciones', 'Observaciones', 'textarea'], ['estado_revision', 'Estado de revisión', 'textarea']
+  ['observaciones', 'Observaciones del alumno en este evento', 'textarea'], ['estado_revision', 'Estado de revisión', 'textarea'],
+  ['observaciones_personales', 'Observaciones personales', 'textarea']
 ];
 let activeCode = null; let activeRecord = null; let activeFilter = 'all';
 let view = 'cards'; let allRecords = []; let dirty = false; let photoDraft = null;
@@ -99,9 +100,9 @@ async function openRecord(code) {
   $('#counterpart-paid').value = Number(activeRecord.contraparte_pagada || 0);
   $('#counterpart-required').textContent = Number(activeRecord.contraparte_requerida_usd || 0) ? `Debe pagar ${money(activeRecord.contraparte_requerida_usd)}` : 'No requiere contraparte';
   $('#shoe-receiver').value = activeRecord.zapatos_receptor || '';
-  const sections = [['Datos personales',fields.slice(0,5)], ['Observaciones',fields.filter(([f])=>f==='observaciones')], ['Vivienda y estudios',fields.slice(5,7)], ['Contacto y representante',fields.slice(7,10)], ['Ubicación GPS',fields.slice(10,12)]];
+  const sections = [['Datos personales',fields.slice(0,5)], ['Observaciones personales',fields.filter(([f])=>f==='observaciones_personales')], ['Vivienda y estudios',fields.slice(5,7)], ['Contacto y representante',fields.slice(7,10)], ['Ubicación GPS',fields.slice(10,12)]];
   $('#form-fields').innerHTML = sections.map(([title,group])=>`<h3 class="field full group-title">${title}</h3>${group.map(([f,l,t])=>buildInput(f,l,t,activeRecord[f])).join('')}`).join('');
-  $('#form-fields').insertAdjacentHTML('beforeend', `<details class="secondary-details field full"><summary>Apoyos y seguimiento</summary><div class="form-grid">${fields.slice(12).filter(([f])=>f!=='observaciones').map(([f,l,t])=>buildInput(f,l,t,activeRecord[f])).join('')}</div></details>`);
+  $('#form-fields').insertAdjacentHTML('beforeend', `<details class="secondary-details field full"><summary>Apoyos y seguimiento</summary><div class="form-grid">${fields.slice(12).filter(([f])=>f!=='observaciones_personales').map(([f,l,t])=>buildInput(f,l,t,activeRecord[f])).join('')}</div></details>`);
   const formElement = $('#beneficiary-form');
   $('.detail-header').after(formElement);
   const supportDetails = formElement.querySelector('.secondary-details');
@@ -127,6 +128,7 @@ async function openRecord(code) {
   $('#fecha_nacimiento').addEventListener('change',()=>{ const birth=$('#fecha_nacimiento').value; const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); const n=Number(today.slice(0,4))-Number(birth.slice(0,4))-(today.slice(5)<birth.slice(5)?1:0); const ageInput=$('#form-fields input[disabled]'); ageInput.value=birth&&n>=0?n+' años':''; });
   if (!$('#student-dialog').open) $('#student-dialog').showModal();
   $('#beneficiary-form').addEventListener('submit', saveRecord); $('#save-counterpart').addEventListener('click', saveCounterpart); $('#deliver-ticket').addEventListener('click', () => deliver('ticket')); $('#deliver-shoes').addEventListener('click', () => deliver('zapatos'));
+  detail.querySelectorAll(':scope > .secondary-details').forEach(section=>section.remove());
   search();
 }
 
@@ -138,7 +140,7 @@ async function deliver(kind) {
   if (delivered && !confirm('La entrega ya estaba registrada. ¿Deseas confirmarla nuevamente y actualizar la fecha?')) return;
   try { await api(`/api/beneficiaries/${activeCode}/deliveries/${kind}`, { method:'POST', body:JSON.stringify({ force:delivered, receiver:$('#shoe-receiver')?.value || '' }) }); await loadSummary(); await openRecord(activeCode); } catch (error) { alert(error.message); }
 }
-async function saveRecord(event) { event.preventDefault(); const form = new FormData(event.currentTarget); const body = { ...activeRecord }; for (const [field] of fields) if(field!=='edad') body[field] = form.get(field) ?? ''; if(photoDraft!==null) body.foto=photoDraft; try { activeRecord = await api(`/api/beneficiaries/${activeCode}`, { method:'PUT', body:JSON.stringify(body) }); dirty=false; photoDraft=null; await Promise.all([loadSummary(),reloadRecords()]); $('#save-message').textContent = 'Cambios guardados.'; } catch (error) { $('#save-message').textContent = error.message; } }
+async function saveRecord(event) { event.preventDefault(); const form = new FormData(event.currentTarget); const body = {}; for (const [field] of fields) if(field!=='edad' && form.has(field)) body[field] = form.get(field); if(photoDraft!==null) body.foto=photoDraft; try { activeRecord = await api(`/api/beneficiaries/${activeCode}`, { method:'PUT', body:JSON.stringify(body) }); dirty=false; photoDraft=null; await reloadRecords(); $('#save-message').textContent = 'Cambios guardados.'; } catch (error) { $('#save-message').textContent = error.message; } }
 async function preparePhoto(event) {
   const file=event.target.files[0]; if(!file)return;
   const save=$('#beneficiary-form button[type="submit"]'); save.disabled=true;
@@ -183,3 +185,4 @@ function closeDetail(){if(dirty&&!confirm('Hay cambios sin guardar. ¿Cerrar la 
 $('#close-detail').addEventListener('click',closeDetail);
 $('#student-dialog').addEventListener('cancel',event=>{event.preventDefault();closeDetail();});
 Promise.all([loadSummary(), reloadRecords()]).catch((error) => { document.body.innerHTML = `<main><h1>No se pudo cargar la aplicación</h1><p>${escapeHtml(error.message)}</p></main>`; });
+export { fields, buildInput, api, escapeHtml };

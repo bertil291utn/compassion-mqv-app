@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(root, 'public');
 const databaseDir = join(root, 'data');
-const databasePath = join(databaseDir, 'compassion-mqv.sqlite');
+const databasePath = process.env.MQV_DATABASE || join(databaseDir, 'compassion-mqv.sqlite');
 const seedPath = process.env.MQV_SEED_CSV || resolve(root, '..', '..', 'Downloads', 'compassion-mqv-base-datos-corregido.csv');
 const port = Number(process.env.PORT || 4173);
 
@@ -56,7 +56,7 @@ for (const [column, type] of [
   ['genero', 'TEXT'], ['fecha_nacimiento', 'TEXT'], ['edad', 'INTEGER'], ['sede', 'TEXT'],
   ['institucion_educativa', 'TEXT'], ['telefono_beneficiario', 'TEXT'],
   ['representante_nombre', 'TEXT'], ['telefono_representante', 'TEXT'],
-  ['gps_latitud', 'REAL'], ['gps_longitud', 'REAL'], ['foto', 'TEXT'], ['lugar_vivienda', 'TEXT']
+  ['gps_latitud', 'REAL'], ['gps_longitud', 'REAL'], ['foto', 'TEXT'], ['lugar_vivienda', 'TEXT'], ['observaciones_personales', 'TEXT']
 ]) {
   if (!beneficiaryColumns.has(column)) db.exec(`ALTER TABLE beneficiaries ADD COLUMN ${column} ${type}`);
 }
@@ -85,7 +85,7 @@ db.exec(`
 const fields = [
   'codigo_local', 'nombre_beneficiario', 'nivel', 'genero', 'fecha_nacimiento', 'edad', 'sede', 'lugar_vivienda', 'foto',
   'institucion_educativa', 'telefono_beneficiario', 'representante_nombre', 'telefono_representante',
-  'gps_latitud', 'gps_longitud', 'apoyo_escolar_usd',
+  'gps_latitud', 'gps_longitud', 'observaciones_personales', 'apoyo_escolar_usd',
   'pago_10_por_ciento', 'libreta_entregada', 'carta_por_hacer',
   'contraparte_requerida_usd', 'contraparte_pagada', 'ticket_retirado',
   'ticket_fecha_retiro', 'zapatos_incluidos', 'lista_utiles_incluida',
@@ -183,6 +183,27 @@ function seedDatabase() {
 }
 seedDatabase();
 
+const eventFields = fields.slice(fields.indexOf('apoyo_escolar_usd'));
+db.exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, notas TEXT, fecha_creacion TEXT, fecha_estimada INTEGER, estado TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS event_students (event_id INTEGER NOT NULL, codigo_local TEXT NOT NULL, datos TEXT NOT NULL, PRIMARY KEY(event_id,codigo_local));
+CREATE TABLE IF NOT EXISTS attendance (fecha TEXT PRIMARY KEY, presentes TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
+if (!db.prepare('SELECT id FROM events WHERE id=1').get()) {
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT INTO events VALUES (1,?,?,?,?,?)').run('Inicio período escolar 2026-2027','Entrega de zapatos','2026-09-01',1,'archivado');
+    const insert = db.prepare('INSERT INTO event_students VALUES (1,?,?)');
+    for (const row of db.prepare('SELECT * FROM beneficiaries').all()) insert.run(row.codigo_local,JSON.stringify(Object.fromEntries(eventFields.map(f=>[f,row[f]]))));
+    db.exec('COMMIT');
+  } catch(error) { db.exec('ROLLBACK'); throw error; }
+}
+
+// Legacy observations belong to the school event. Preserve distinct profile edits.
+const noteMigration=db.prepare('UPDATE beneficiaries SET observaciones_personales=? WHERE codigo_local=?');
+for(const row of db.prepare(`SELECT b.codigo_local,b.observaciones,e.datos FROM beneficiaries b LEFT JOIN event_students e ON e.codigo_local=b.codigo_local AND e.event_id=1 WHERE b.observaciones_personales IS NULL`).all()) {
+  const eventNote=row.datos ? JSON.parse(row.datos).observaciones : undefined;
+  noteMigration.run(row.observaciones===eventNote ? '' : (row.observaciones||''),row.codigo_local);
+}
+
 function json(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(body));
@@ -218,22 +239,73 @@ function deliveryChecklist(record) {
   };
 }
 
+function schoolRecords() {
+  return db.prepare(`SELECT b.*, e.datos AS event_data FROM beneficiaries b
+    LEFT JOIN event_students e ON e.codigo_local=b.codigo_local AND e.event_id=1
+    ORDER BY b.codigo_local`).all().map(({event_data,...row})=>({
+      ...row, ...(event_data ? JSON.parse(event_data) : {})
+    }));
+}
+
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8' };
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(url.pathname);
   try {
+    if (pathname === '/api/events' && request.method === 'GET') return json(response,200,db.prepare('SELECT *, (SELECT COUNT(*) FROM event_students WHERE event_id=events.id) AS participantes FROM events').all());
+    if (pathname === '/api/events' && request.method === 'POST') {
+      const body=await readJson(request);
+      const codes=Array.isArray(body.alumnos)?[...new Set(body.alumnos)]:[];
+      const valid=new Set(db.prepare('SELECT codigo_local FROM beneficiaries').all().map(r=>r.codigo_local));
+      const date=String(body.fecha||'');
+      if(!String(body.nombre||'').trim()||!codes.length||codes.some(c=>!valid.has(c))||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date) return json(response,400,{error:'Completa nombre, fecha válida y al menos un alumno.'});
+      db.exec('BEGIN');
+      try {
+        const result=db.prepare('INSERT INTO events(nombre,notas,fecha_creacion,fecha_estimada,estado) VALUES (?,?,?,0,\'activo\')').run(String(body.nombre).trim(),String(body.notas||'').trim(),date);
+        const id=Number(result.lastInsertRowid);
+        for(const code of codes)db.prepare('INSERT INTO event_students VALUES (?,?,?)').run(id,code,JSON.stringify({observaciones:''}));
+        db.exec('COMMIT');return json(response,201,{id});
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    }
+    const eventMatch = pathname.match(/^\/api\/events\/(\d+)(?:\/students\/([^/]+))?$/);
+    if (eventMatch) {
+      const event = db.prepare('SELECT * FROM events WHERE id=?').get(eventMatch[1]);
+      if (!event) return json(response,404,{error:'Evento no encontrado'});
+      if (request.method==='GET') return json(response,200,{...event,alumnos:db.prepare('SELECT e.codigo_local,b.nombre_beneficiario,e.datos FROM event_students e JOIN beneficiaries b ON b.codigo_local=e.codigo_local WHERE event_id=? ORDER BY e.codigo_local').all(event.id).map(r=>({...r,datos:JSON.parse(r.datos)}))});
+      if (request.method==='PUT') {
+        const body=await readJson(request);
+        if (!eventMatch[2]) {
+          if (!['activo','archivado'].includes(body.estado)) return json(response,400,{error:'Estado inválido'});
+          db.prepare('UPDATE events SET estado=? WHERE id=?').run(body.estado,event.id);
+        } else {
+          if(event.estado==='archivado') return json(response,409,{error:'Reactiva el evento para editarlo'});
+          const row=db.prepare('SELECT datos FROM event_students WHERE event_id=? AND codigo_local=?').get(event.id,eventMatch[2]);
+          if(!row) return json(response,404,{error:'Alumno no pertenece al evento'});
+          const normalized=normalizeRecord({...JSON.parse(row.datos),...body});
+          db.prepare('UPDATE event_students SET datos=? WHERE event_id=? AND codigo_local=?').run(JSON.stringify(Object.fromEntries(eventFields.map(f=>[f,normalized[f]]))),event.id,eventMatch[2]);
+        }
+        return json(response,200,{ok:true});
+      }
+    }
+    if(pathname==='/api/attendance' && request.method==='GET') return json(response,200,db.prepare('SELECT * FROM attendance ORDER BY fecha DESC').all().map(r=>({...r,presentes:JSON.parse(r.presentes)})));
+    const attendanceMatch=pathname.match(/^\/api\/attendance\/(\d{4}-\d{2}-\d{2})$/);
+    if(attendanceMatch) {
+      const date=attendanceMatch[1];
+      if(!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return json(response,400,{error:'Fecha inválida'});
+      if(request.method==='GET') { const row=db.prepare('SELECT * FROM attendance WHERE fecha=?').get(date); return json(response,200,{fecha:date,guardada:!!row,presentes:row?JSON.parse(row.presentes):[]}); }
+      if(request.method==='PUT' || request.method==='POST') {
+        const body=await readJson(request); const valid=new Set(db.prepare('SELECT codigo_local FROM beneficiaries').all().map(r=>r.codigo_local));
+        if(!Array.isArray(body.presentes)||body.presentes.some(c=>!valid.has(c))) return json(response,400,{error:'Selección inválida'});
+        if(request.method==='POST' && db.prepare('SELECT fecha FROM attendance WHERE fecha=?').get(date)) return json(response,409,{error:'Ya existe una lista para esta fecha. Ábrela desde Listas tomadas para editarla.'});
+        db.prepare('INSERT INTO attendance(fecha,presentes) VALUES (?,?) ON CONFLICT(fecha) DO UPDATE SET presentes=excluded.presentes,updated_at=CURRENT_TIMESTAMP').run(date,JSON.stringify([...new Set(body.presentes)]));
+        return json(response,200,{ok:true});
+      }
+    }
     if (request.method === 'GET' && pathname === '/api/summary') {
-      const summary = db.prepare(`SELECT
-        COUNT(*) AS total,
-        SUM(ticket_retirado = 'Si') AS tickets_entregados,
-        SUM(ticket_retirado = 'No') AS tickets_pendientes,
-        SUM(zapatos_incluidos = 'Si' AND zapatos_retirados = 'Si') AS zapatos_entregados,
-        SUM(zapatos_incluidos = 'Si' AND zapatos_retirados = 'No') AS zapatos_pendientes,
-        SUM(carta_por_hacer = 'Si') AS cartas_pendientes,
-        SUM(contraparte_requerida_usd) AS contraparte_total,
-        SUM(contraparte_pagada) AS contraparte_recaudada
-        FROM beneficiaries`).get();
+      const rows=schoolRecords();
+      const count=fn=>rows.filter(fn).length;
+      const total=key=>rows.reduce((sum,row)=>sum+Number(row[key]||0),0);
+      const summary={total:rows.length,tickets_entregados:count(r=>r.ticket_retirado==='Si'),tickets_pendientes:count(r=>r.ticket_retirado==='No'),zapatos_entregados:count(r=>r.zapatos_incluidos==='Si'&&r.zapatos_retirados==='Si'),zapatos_pendientes:count(r=>r.zapatos_incluidos==='Si'&&r.zapatos_retirados==='No'),cartas_pendientes:count(r=>r.carta_por_hacer==='Si'),contraparte_total:total('contraparte_requerida_usd'),contraparte_recaudada:total('contraparte_pagada')};
       return json(response, 200, summary);
     }
     if (request.method === 'GET' && pathname === '/api/beneficiaries') {
@@ -244,10 +316,15 @@ const server = createServer(async (request, response) => {
       return json(response, 200, rows.map(present));
     }
     if (request.method === 'GET' && pathname === '/api/export') {
-      const rows = db.prepare(`SELECT ${fields.join(', ')} FROM beneficiaries ORDER BY codigo_local`).all().map(present);
+      const rows = schoolRecords().map(present);
       const csv = [fields.join(';'), ...rows.map((row) => fields.map((field) => escapeCsv(row[field])).join(';'))].join('\r\n');
       response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="compassion-mqv-respaldo.csv"' });
       return response.end(`\uFEFF${csv}`);
+    }
+    if (request.method === 'GET' && pathname === '/api/backup') {
+      const backup={version:1,fecha:new Date().toISOString(),alumnos:db.prepare('SELECT * FROM beneficiaries ORDER BY codigo_local').all(),eventos:db.prepare('SELECT * FROM events ORDER BY id').all(),participantes:db.prepare('SELECT * FROM event_students ORDER BY event_id,codigo_local').all().map(r=>({...r,datos:JSON.parse(r.datos)})),asistencias:db.prepare('SELECT * FROM attendance ORDER BY fecha').all().map(r=>({...r,presentes:JSON.parse(r.presentes)})),plantillas:db.prepare('SELECT * FROM letter_templates ORDER BY id').all()};
+      response.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="mqv-respaldo-completo.json"','Cache-Control':'no-store'});
+      return response.end(JSON.stringify(backup,null,2));
     }
     const beneficiaryMatch = pathname.match(/^\/api\/beneficiaries\/([^/]+)$/);
     if (beneficiaryMatch && request.method === 'GET') {
@@ -258,13 +335,15 @@ const server = createServer(async (request, response) => {
       const existing = db.prepare('SELECT * FROM beneficiaries WHERE codigo_local = ?').get(beneficiaryMatch[1]);
       if (!existing) return json(response, 404, { error: 'Beneficiario no encontrado' });
       const body = await readJson(request);
-      const record = normalizeRecord({ ...existing, ...body, codigo_local: beneficiaryMatch[1] });
+      const personalBody=Object.fromEntries(Object.entries(body).filter(([key])=>!eventFields.includes(key)));
+      const record = normalizeRecord({ ...existing, ...personalBody, codigo_local: beneficiaryMatch[1] });
       const update = fields.filter((field) => field !== 'codigo_local').map((field) => `${field} = :${field}`).join(', ');
       db.prepare(`UPDATE beneficiaries SET ${update}, updated_at = CURRENT_TIMESTAMP WHERE codigo_local = :codigo_local`).run(record);
       return json(response, 200, db.prepare('SELECT * FROM beneficiaries WHERE codigo_local = ?').get(beneficiaryMatch[1]));
     }
     const deliveryMatch = pathname.match(/^\/api\/beneficiaries\/([^/]+)\/deliveries\/(ticket|zapatos)$/);
     if (deliveryMatch && request.method === 'POST') {
+      return json(response,409,{error:'Gestiona las entregas desde el evento escolar'});
       const [, code, kind] = deliveryMatch;
       const body = await readJson(request);
       const row = db.prepare('SELECT * FROM beneficiaries WHERE codigo_local = ?').get(code);
@@ -292,7 +371,8 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
+export { server, db };
+if (process.env.MQV_NO_LISTEN !== '1') server.listen(port, '127.0.0.1', () => {
   console.log(`MQV listo en http://127.0.0.1:${port}`);
   console.log(`CSV inicial: ${basename(seedPath)}`);
 });

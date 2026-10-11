@@ -11,7 +11,7 @@
     <header class="topbar">
       <div><p class="eyebrow">MUSHUK KAWSAY · 2026–2027</p><h1>MQV 16-18 años</h1></div>
     </header>
-    <main>
+    <main id="home-page">
       <section class="search-panel">
         <label for="search">Buscar beneficiario</label>
         <div class="search-row"><input id="search" autocomplete="off" placeholder="Nombre, apellido o código (ej. 0657)" /><button id="clear-search" class="secondary">Limpiar</button></div>
@@ -20,9 +20,16 @@
       <div class="workspace">
         <section class="result-panel"><div class="section-heading"><div><h2>Directorio de alumnos</h2><span id="result-count" aria-live="polite"></span></div><div class="view-switch"><button id="cards-view" aria-pressed="true">Tarjetas</button><button id="table-view" class="secondary" aria-pressed="false">Tabla</button></div></div><div id="results" class="results"></div></section>
       </div>
-      <details class="support-summary"><summary>Apoyos y entregas</summary><section class="summary" id="summary" aria-label="Resumen"></section></details>
+      <div hidden><section id="summary"></section></div>
     </main>
-    <footer class="page-footer"><a href="/api/export">Exportar respaldo CSV</a></footer>
+    <main id="events-page" hidden><div class="section-heading"><h2>Eventos</h2><button id="event-create">＋ Crear evento</button></div><div class="subtabs"><button data-event-tab="activo" aria-pressed="true">Activos</button><button data-event-tab="archivado" aria-pressed="false">Archivados</button></div><div id="events-content"></div></main>
+    <main id="attendance-page" hidden><h2>Asistencia</h2><label for="attendance-date">Fecha de asistencia</label><input type="date" id="attendance-date" /><p id="attendance-status" role="status"></p><label for="attendance-search">Buscar alumno</label><input id="attendance-search" type="search" autocomplete="off" placeholder="Nombre o código (ej. 0643)" /><p id="attendance-results" class="hint" aria-live="polite"></p><div class="attendance-actions"><button id="attendance-all" class="secondary">Seleccionar todos</button><button id="attendance-none" class="secondary">Limpiar selección</button><button id="attendance-save">Guardar asistencia</button></div><div id="attendance-list"></div><h3>Fechas registradas</h3><div id="attendance-history"></div></main>
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button data-page="home" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8h6v8"/></svg></span><span>Home</span></button>
+      <button data-page="events"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/><path d="m12 13 .8 1.6 1.7.3-1.3 1.2.3 1.8-1.5-.8-1.5.8.3-1.8L9.5 15l1.7-.3z"/></svg></span><span>Eventos</span></button>
+      <button data-page="attendance"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 10-4.5"/><circle cx="17" cy="17" r="5"/><path d="m14.5 17 1.7 1.7 3-3.4"/></svg></span><span>Asistencia</span></button>
+    </nav>
+    <footer class="page-footer"><a href="/api/backup">Descargar respaldo completo</a> · <a href="/api/export">Exportar CSV escolar</a></footer>
     <dialog id="student-dialog" aria-label="Ficha del alumno"><div class="drawer-top"><span>Ficha del alumno</span><button id="close-detail" class="secondary" aria-label="Cerrar ficha">Cerrar ✕</button></div><section id="detail" class="detail"></section></dialog>
     <template id="detail-template">
       <div class="detail-header"><div><p class="eyebrow" id="detail-code"></p><h2 id="detail-name"></h2><p id="detail-level"></p></div><div class="support-badge" id="detail-support"></div></div>
@@ -32,5 +39,6 @@
       <form id="beneficiary-form"><h3>Editar ficha</h3><div id="form-fields" class="form-grid"></div><div class="form-actions"><button type="submit">Guardar cambios</button><span id="save-message" role="status"></span></div></form>
     </template>
     <script type="module" src="/app.js"></script>
+    <script type="module" src="/sections.js"></script>
   </body>
 </html>
