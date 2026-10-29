@@ -60,5 +60,22 @@ try{
  assert.equal((await call(taskPath,{realizada:true})).status,409);
  assert.equal((await call('/api/events/'+newEvent.id,{nombre:'No permitido',alumnos:[code]})).status,409);
  assert.equal((await call('/api/events',{nombre:'Error',fecha:'2026-10-11',alumnos:['bad']},'POST')).status,400);
+ assert.deepEqual((await call('/api/letter-types')).data.map(t=>t.nombre),['Programada','Respuesta','Salida','Regalo grande','Regalo pequeño']);
+ assert.equal((await call('/api/events',{nombre:'Error',fecha:'2026-10-11',tipo:'otro',alumnos:[code]},'POST')).status,400);
+ const letters=await call('/api/events',{nombre:'Cartas de prueba',fecha:'2026-10-12',tipo:'cartas',alumnos:[code]},'POST');
+ const listed=(await call('/api/events')).data;
+ assert.deepEqual(listed.map(e=>e.id),[letters.data.id,created.data.id,1]);
+ assert.equal(listed[0].tipo,'cartas');
+ const letterPath='/api/events/'+letters.data.id+'/students/'+code;
+ assert.equal((await call(letterPath,{tipo_carta:'inexistente'})).status,400);
+ assert.equal((await call(letterPath,{tipo_carta:'regalo_pequeno',observaciones:'Carta lista'})).status,200);
+ await call(letterPath,{observaciones:'Solo nota'});
+ assert.equal((await call('/api/events/'+letters.data.id)).data.alumnos[0].datos.tipo_carta,'regalo_pequeno');
+ assert.equal((await call('/api/backup')).data.tipos_carta.length,5);
+ const letterTask=(await call('/api/events/'+letters.data.id)).data.tareas.find(t=>t.nombre==='Carta completada');
+ assert.ok(letterTask);
+ assert.equal((await call(`/api/events/${letters.data.id}/tasks/${letterTask.id}/students/${code}`,{realizada:true})).status,200);
+ assert.equal((await call('/api/events/'+letters.data.id)).data.tareas[0].progreso[0].realizada,1);
+ assert.equal((await call('/api/events/'+created.data.id)).data.tareas.some(t=>t.nombre==='Carta completada'),false);
  console.log('PASS: migración 35 alumnos, bloqueo archivado, reactivación/edición, asistencia guardada/corregida, validaciones. Base real sin cambios.');
 }finally{await new Promise(resolve=>server.close(resolve));db.close();}

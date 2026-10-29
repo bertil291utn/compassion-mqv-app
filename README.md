@@ -17,7 +17,7 @@ En el primer arranque, la aplicación importa el CSV corregido desde Descargas y
 
 Home muestra el directorio y las fichas personales. Eventos contiene el inicio del período escolar 2026–2027 con sus 35 participantes y el seguimiento de apoyos y entregas. Se inicia archivado y puede reactivarse para editarlo. La fecha de creación del 1 de septiembre de 2026 es estimada.
 
-Eventos separa Activos y Archivados en tarjetas. Crear evento permite definir nombre, notas, fecha y participantes. Los eventos nuevos incluyen observaciones por participante; los campos especializados para cartas y otros tipos quedan pendientes.
+Eventos separa Activos y Archivados en tarjetas, ordenadas por fecha de creación (la más reciente primero). Crear evento permite definir nombre, notas, fecha, tipo (General o Cartas) y participantes. Los eventos incluyen observaciones por participante; los de tipo Cartas añaden el tipo de carta de cada alumno (Programada, Respuesta, Salida, Regalo grande o Regalo pequeño), definido en la tabla `letter_types`. También tienen el panel "Carta completada" para marcar a cada alumno como Completa o Incompleta y filtrar quién falta.
 
 Asistencia separa Tomar asistencia y Listas tomadas. Una lista nueva comienza vacía; al guardar se cierra y aparece en el historial. Desde allí se puede consultar y editar cada fecha. Solo se permite una lista por fecha.
 

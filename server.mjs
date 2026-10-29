@@ -210,6 +210,18 @@ CREATE TABLE IF NOT EXISTS task_progress(task_id INTEGER NOT NULL,codigo_local T
 const lifeEvent=db.prepare('SELECT id FROM events').all().find(r=>normalizeSearchText(db.prepare('SELECT nombre FROM events WHERE id=?').get(r.id).nombre).replace(/\s/g,'')==='habilidadesparalavida');
 if(lifeEvent)db.prepare('INSERT OR IGNORE INTO event_tasks(event_id,nombre) VALUES (?,?)').run(lifeEvent.id,'Encuesta de línea base');
 
+// Los eventos de tipo "cartas" registran un tipo de carta por participante, tomado de este catálogo.
+if(!db.prepare('PRAGMA table_info(events)').all().some(c=>c.name==='tipo'))db.exec("ALTER TABLE events ADD COLUMN tipo TEXT NOT NULL DEFAULT 'general'");
+db.exec('CREATE TABLE IF NOT EXISTS letter_types(clave TEXT PRIMARY KEY, nombre TEXT NOT NULL, orden INTEGER NOT NULL)');
+const letterTypeInsert=db.prepare('INSERT OR IGNORE INTO letter_types VALUES (?,?,?)');
+[['programada','Programada'],['respuesta','Respuesta'],['salida','Salida'],['regalo_grande','Regalo grande'],['regalo_pequeno','Regalo pequeño']].forEach(([clave,nombre],i)=>letterTypeInsert.run(clave,nombre,i+1));
+for(const row of db.prepare('SELECT id,nombre FROM events').all())if(normalizeSearchText(row.nombre).replace(/\s/g,'')==='cartas13noviembre')db.prepare("UPDATE events SET tipo='cartas' WHERE id=?").run(row.id);
+const eventTypes=['general','cartas'];
+// Cada evento de cartas lleva una tarea para marcar qué cartas están completas.
+const letterTaskName='Carta completada';
+const ensureLetterTask=id=>db.prepare('INSERT OR IGNORE INTO event_tasks(event_id,nombre) VALUES (?,?)').run(id,letterTaskName);
+for(const row of db.prepare("SELECT id FROM events WHERE tipo='cartas'").all())ensureLetterTask(row.id);
+
 function json(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(body));
@@ -258,7 +270,8 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(url.pathname);
   try {
-    if (pathname === '/api/events' && request.method === 'GET') return json(response,200,db.prepare('SELECT *, (SELECT COUNT(*) FROM event_students WHERE event_id=events.id AND activo=1) AS participantes FROM events').all());
+    if (pathname === '/api/events' && request.method === 'GET') return json(response,200,db.prepare('SELECT *, (SELECT COUNT(*) FROM event_students WHERE event_id=events.id AND activo=1) AS participantes FROM events ORDER BY fecha_creacion DESC, id DESC').all());
+    if (pathname === '/api/letter-types' && request.method === 'GET') return json(response,200,db.prepare('SELECT * FROM letter_types ORDER BY orden').all());
     const taskMatch=pathname.match(/^\/api\/events\/(\d+)\/tasks\/(\d+)\/students\/([^/]+)$/);
     if(taskMatch && request.method==='PUT'){
       const [,eventId,taskId,code]=taskMatch;
@@ -276,11 +289,14 @@ const server = createServer(async (request, response) => {
       const valid=new Set(db.prepare('SELECT codigo_local FROM beneficiaries').all().map(r=>r.codigo_local));
       const date=String(body.fecha||'');
       if(!String(body.nombre||'').trim()||!codes.length||codes.some(c=>!valid.has(c))||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date) return json(response,400,{error:'Completa nombre, fecha válida y al menos un alumno.'});
+      const type=body.tipo??'general';
+      if(!eventTypes.includes(type))return json(response,400,{error:'Tipo de evento inválido'});
       db.exec('BEGIN');
       try {
-        const result=db.prepare('INSERT INTO events(nombre,notas,fecha_creacion,fecha_estimada,estado) VALUES (?,?,?,0,\'activo\')').run(String(body.nombre).trim(),String(body.notas||'').trim(),date);
+        const result=db.prepare('INSERT INTO events(nombre,notas,fecha_creacion,fecha_estimada,estado,tipo) VALUES (?,?,?,0,\'activo\',?)').run(String(body.nombre).trim(),String(body.notas||'').trim(),date,type);
         const id=Number(result.lastInsertRowid);
         for(const code of codes)db.prepare('INSERT INTO event_students(event_id,codigo_local,datos) VALUES (?,?,?)').run(id,code,JSON.stringify({observaciones:''}));
+        if(type==='cartas')ensureLetterTask(id);
         db.exec('COMMIT');return json(response,201,{id});
       }catch(error){db.exec('ROLLBACK');throw error;}
     }
@@ -297,9 +313,11 @@ const server = createServer(async (request, response) => {
             const codes=Array.isArray(body.alumnos)?[...new Set(body.alumnos)]:null;
             const valid=new Set(db.prepare('SELECT codigo_local FROM beneficiaries').all().map(r=>r.codigo_local));
             const name=String(body.nombre??event.nombre).trim();
-            if(!name||name.length>200||!codes||codes.some(c=>!valid.has(c)))return json(response,400,{error:'Revisa el título y la selección de participantes'});
+            const type=body.tipo??event.tipo;
+            if(!name||name.length>200||!codes||codes.some(c=>!valid.has(c))||!eventTypes.includes(type))return json(response,400,{error:'Revisa el título, el tipo y la selección de participantes'});
             db.exec('BEGIN');try{
-              db.prepare('UPDATE events SET nombre=?,notas=? WHERE id=?').run(name,String(body.notas??event.notas),event.id);
+              db.prepare('UPDATE events SET nombre=?,notas=?,tipo=? WHERE id=?').run(name,String(body.notas??event.notas),type,event.id);
+              if(type==='cartas')ensureLetterTask(event.id);
               db.prepare('UPDATE event_students SET activo=0 WHERE event_id=?').run(event.id);
               for(const code of codes)db.prepare('INSERT INTO event_students(event_id,codigo_local,datos,activo) VALUES (?,?,?,1) ON CONFLICT(event_id,codigo_local) DO UPDATE SET activo=1').run(event.id,code,JSON.stringify({observaciones:''}));
               db.exec('COMMIT');return json(response,200,{ok:true});
@@ -311,8 +329,15 @@ const server = createServer(async (request, response) => {
           if(event.estado==='archivado') return json(response,409,{error:'Reactiva el evento para editarlo'});
           const row=db.prepare('SELECT datos FROM event_students WHERE event_id=? AND codigo_local=? AND activo=1').get(event.id,eventMatch[2]);
           if(!row) return json(response,404,{error:'Alumno no pertenece al evento'});
-          const normalized=normalizeRecord({...JSON.parse(row.datos),...body});
-          db.prepare('UPDATE event_students SET datos=? WHERE event_id=? AND codigo_local=?').run(JSON.stringify(Object.fromEntries(eventFields.map(f=>[f,normalized[f]]))),event.id,eventMatch[2]);
+          const previous=JSON.parse(row.datos);
+          const normalized=normalizeRecord({...previous,...body});
+          const datos=Object.fromEntries(eventFields.map(f=>[f,normalized[f]]));
+          if(event.tipo==='cartas'){
+            const letterType=String(body.tipo_carta??previous.tipo_carta??'');
+            if(letterType&&!db.prepare('SELECT clave FROM letter_types WHERE clave=?').get(letterType))return json(response,400,{error:'Tipo de carta inválido'});
+            datos.tipo_carta=letterType;
+          }
+          db.prepare('UPDATE event_students SET datos=? WHERE event_id=? AND codigo_local=?').run(JSON.stringify(datos),event.id,eventMatch[2]);
         }
         return json(response,200,{ok:true});
       }
@@ -352,7 +377,7 @@ const server = createServer(async (request, response) => {
       return response.end(`\uFEFF${csv}`);
     }
     if (request.method === 'GET' && pathname === '/api/backup') {
-      const backup={version:1,fecha:new Date().toISOString(),alumnos:db.prepare('SELECT * FROM beneficiaries ORDER BY codigo_local').all(),eventos:db.prepare('SELECT * FROM events ORDER BY id').all(),participantes:db.prepare('SELECT * FROM event_students ORDER BY event_id,codigo_local').all().map(r=>({...r,datos:JSON.parse(r.datos)})),asistencias:db.prepare('SELECT * FROM attendance ORDER BY fecha').all().map(r=>({...r,presentes:JSON.parse(r.presentes)})),plantillas:db.prepare('SELECT * FROM letter_templates ORDER BY id').all()};
+      const backup={version:1,fecha:new Date().toISOString(),alumnos:db.prepare('SELECT * FROM beneficiaries ORDER BY codigo_local').all(),eventos:db.prepare('SELECT * FROM events ORDER BY id').all(),participantes:db.prepare('SELECT * FROM event_students ORDER BY event_id,codigo_local').all().map(r=>({...r,datos:JSON.parse(r.datos)})),asistencias:db.prepare('SELECT * FROM attendance ORDER BY fecha').all().map(r=>({...r,presentes:JSON.parse(r.presentes)})),plantillas:db.prepare('SELECT * FROM letter_templates ORDER BY id').all(),tipos_carta:db.prepare('SELECT * FROM letter_types ORDER BY orden').all()};
       backup.tareas=db.prepare('SELECT * FROM event_tasks').all();backup.progreso_tareas=db.prepare('SELECT * FROM task_progress').all();
       response.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="mqv-respaldo-completo.json"','Cache-Control':'no-store'});
       return response.end(JSON.stringify(backup,null,2));

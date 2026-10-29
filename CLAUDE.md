@@ -21,7 +21,8 @@ Variables de entorno de `server.mjs`:
 
 **Modelo de datos**:
 - `beneficiaries` — ficha del alumno (clave `codigo_local`).
-- `events` + `event_students` — los datos de cada alumno en un evento se guardan como JSON en `datos`; `activo` marca participación.
+- `events` + `event_students` — los datos de cada alumno en un evento se guardan como JSON en `datos`; `activo` marca participación. `events.tipo` es `general` o `cartas`; el listado se ordena por `fecha_creacion` descendente.
+- `letter_types` — catálogo fijo de tipos de carta (sembrado en la migración). En eventos `cartas`, cada participante guarda `tipo_carta` (una clave del catálogo) dentro de `datos`; el servidor la valida. Todo evento `cartas` recibe automáticamente la tarea "Carta completada" (`ensureLetterTask`), que la UI muestra como Completa/Incompleta con filtro.
 - `event_tasks` + `task_progress` — tareas por evento y avance por alumno.
 - `attendance` — una fila por fecha; `presentes` es un array JSON de códigos.
 - `letter_templates` — plantillas de cartas.
