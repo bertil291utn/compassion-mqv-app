@@ -47,6 +47,18 @@ try{
  assert.equal(created.status,201);
  const newEvent=(await call('/api/events/'+created.data.id)).data;
  assert.equal(newEvent.estado,'activo');assert.equal(newEvent.alumnos.length,1);assert.equal(newEvent.alumnos[0].datos.observaciones,'');
+ const taskId=Number(db.prepare('INSERT INTO event_tasks(event_id,nombre) VALUES (?,?)').run(newEvent.id,'Encuesta de línea base').lastInsertRowid);
+ const taskPath=`/api/events/${newEvent.id}/tasks/${taskId}/students/${code}`;
+ assert.equal((await call(taskPath,{realizada:true})).status,200);
+ await call('/api/events/'+newEvent.id,{nombre:'Título editado',notas:'Descripción editada',alumnos:[]});
+ assert.equal((await call('/api/events/'+newEvent.id)).data.alumnos.length,0);
+ assert.equal((await call(taskPath,{realizada:false})).status,404);
+ await call('/api/events/'+newEvent.id,{nombre:'Título editado',notas:'Descripción editada',alumnos:[code]});
+ assert.equal((await call('/api/events/'+newEvent.id)).data.tareas[0].progreso[0].realizada,1);
+ assert.equal((await call(taskPath,{realizada:false})).status,200);
+ await call('/api/events/'+newEvent.id,{estado:'archivado'});
+ assert.equal((await call(taskPath,{realizada:true})).status,409);
+ assert.equal((await call('/api/events/'+newEvent.id,{nombre:'No permitido',alumnos:[code]})).status,409);
  assert.equal((await call('/api/events',{nombre:'Error',fecha:'2026-10-11',alumnos:['bad']},'POST')).status,400);
  console.log('PASS: migración 35 alumnos, bloqueo archivado, reactivación/edición, asistencia guardada/corregida, validaciones. Base real sin cambios.');
 }finally{await new Promise(resolve=>server.close(resolve));db.close();}

@@ -1,4 +1,8 @@
 /* Directorio y ficha de alumnos */
+.task-panel { margin:24px 0; padding:20px; background:#f0f6f2; border:1px solid var(--line); border-radius:16px; }
+.task-filters { display:grid; grid-template-columns:2fr 1fr; gap:12px; }
+.task-state { display:block; margin-top:4px; }
+#edit-event > label { display:block; margin-top:16px; }
 .subtabs { display:flex; gap:8px; margin:16px 0 24px; }
 .subtabs button { color:var(--muted); background:#e7efeb; }
 .subtabs button[aria-pressed="true"] { color:white; background:var(--accent); }

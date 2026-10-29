@@ -42,6 +42,11 @@ async function openEvent(id){
   $('#events-content .event-card > p').textContent=`Notas generales del evento: ${event.notas || 'Sin notas'}`;
   $('#events-content .event-card > p:nth-of-type(2)').textContent=`Fecha: ${event.fecha_creacion}${event.fecha_estimada?' · estimada':''}`;
   if(event.id!==1)$('.event-summary').hidden=true;
+  if(!archived){$('#event-toggle').insertAdjacentHTML('beforebegin','<button id="event-edit">Editar evento</button> ');$('#event-edit').onclick=()=>{if(!guard())return;eventDirty=false;editEvent(event).catch(e=>alert(e.message));};}
+  if(event.tareas?.length){
+    $('.event-summary').insertAdjacentHTML('afterend','<section id="event-tasks"></section>');
+    for(const task of event.tareas)renderTask(task,event,archived);
+  }
   $('#event-toggle').onclick=async()=>{if(!guard()||!confirm(archived?'¿Reactivar este evento para editar?':'¿Archivar y bloquear la edición?'))return; try{await api('/api/events/'+id,{method:'PUT',body:JSON.stringify({estado:archived?'activo':'archivado'})});eventDirty=false;eventTab=archived?'activo':'archivado';await loadEvents();}catch(e){alert(e.message);}};
   for(const row of event.alumnos){
     const detail=document.createElement('details'); detail.className='secondary-details'; detail.dataset.search=(row.codigo_local+' '+row.nombre_beneficiario).toLowerCase();
@@ -74,6 +79,34 @@ async function openEvent(id){
     $('#event-students').append(detail);
   }
   $('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
+}
+async function editEvent(event){
+  const people=await api('/api/beneficiaries');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));
+  const chosen=new Set(event.alumnos.map(r=>r.codigo_local));
+  $('#events-content').innerHTML=`<form id="edit-event" class="event-card"><h3>Editar evento</h3><label for="edit-title">Título</label><input id="edit-title" name="nombre" required maxlength="200" value="${esc(event.nombre)}" /><label for="edit-description">Descripción</label><textarea id="edit-description" name="notas">${esc(event.notas)}</textarea><h4>Participantes</h4><p>Al retirar a un alumno, su seguimiento se conserva para cuando lo vuelvas a añadir.</p><label for="edit-search">Buscar alumno</label><input id="edit-search" type="search" placeholder="Nombre o código" /><div class="attendance-actions"><button type="button" id="edit-all" class="secondary">Seleccionar todos</button><button type="button" id="edit-none" class="secondary">Desmarcar todos</button></div><p id="edit-count"></p><div id="edit-people"></div><div class="attendance-actions"><button type="submit">Guardar evento</button><button type="button" id="edit-cancel" class="secondary">Cancelar</button></div><p id="edit-message" role="status"></p></form>`;
+  const visible=()=>people.filter(r=>searchText(r.codigo_local+' '+r.nombre_beneficiario).includes(searchText($('#edit-search').value)));
+  const draw=()=>{$('#edit-count').textContent=`${chosen.size} participantes seleccionados`;$('#edit-people').innerHTML=visible().map(r=>`<label class="attendance-row"><input type="checkbox" value="${r.codigo_local}" ${chosen.has(r.codigo_local)?'checked':''} />${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}</label>`).join('');};
+  $('#edit-search').oninput=draw;
+  $('#edit-people').onchange=e=>{e.target.checked?chosen.add(e.target.value):chosen.delete(e.target.value);eventDirty=true;draw();};
+  $('#edit-event').oninput=e=>{if(e.target.id!=='edit-search')eventDirty=true;};
+  $('#edit-all').onclick=()=>{visible().forEach(r=>chosen.add(r.codigo_local));eventDirty=true;draw();};
+  $('#edit-none').onclick=()=>{visible().forEach(r=>chosen.delete(r.codigo_local));eventDirty=true;draw();};
+  $('#edit-cancel').onclick=()=>{if(!guard())return;eventDirty=false;openEvent(event.id);};
+  $('#edit-event').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type=submit]');const data=new FormData(form);button.disabled=true;try{await api('/api/events/'+event.id,{method:'PUT',body:JSON.stringify({nombre:data.get('nombre'),notas:data.get('notas'),alumnos:[...chosen]})});eventDirty=false;await openEvent(event.id);}catch(error){$('#edit-message').textContent=error.message;}finally{button.disabled=false;}};draw();
+}
+function renderTask(task,event,archived){
+  const section=document.createElement('section');section.className='task-panel';
+  section.innerHTML=`<h3>${esc(task.nombre)}</h3><p class="task-count" aria-live="polite"></p><div class="task-filters"><label>Buscar alumno<input type="search" placeholder="Nombre o código" /></label><label>Mostrar<select><option value="all">Todos</option><option value="pending">Pendientes</option><option value="done">Completados</option></select></label></div><p class="task-status" role="status">${archived?'Evento archivado: solo consulta.':'Marca Realizada cuando el alumno termine la encuesta. Se guarda automáticamente.'}</p><div class="task-list"></div>`;
+  const completed=new Set(task.progreso.filter(r=>r.realizada).map(r=>r.codigo_local));
+  const draw=()=>{
+    const count=event.alumnos.filter(r=>completed.has(r.codigo_local)).length;
+    section.querySelector('.task-count').textContent=`${count} completados · ${event.alumnos.length-count} pendientes · ${event.alumnos.length} participantes`;
+    const query=searchText(section.querySelector('input[type=search]').value),filter=section.querySelector('select').value;
+    section.querySelector('.task-list').innerHTML=event.alumnos.filter(r=>searchText(r.codigo_local+' '+r.nombre_beneficiario).includes(query)&&(filter==='all'||(filter==='done')===completed.has(r.codigo_local))).map(r=>`<label class="attendance-row"><input type="checkbox" value="${r.codigo_local}" ${completed.has(r.codigo_local)?'checked':''} ${archived?'disabled':''}/><span>${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}<small class="task-state">${completed.has(r.codigo_local)?'Realizada':'Pendiente'} · Encuesta de línea base</small></span></label>`).join('')||'<p>No hay alumnos con este filtro.</p>';
+  };
+  section.querySelector('input[type=search]').oninput=draw;section.querySelector('select').onchange=draw;
+  section.querySelector('.task-list').onchange=async e=>{const checkbox=e.target,code=checkbox.value,value=checkbox.checked;checkbox.disabled=true;try{await api(`/api/events/${event.id}/tasks/${task.id}/students/${code}`,{method:'PUT',body:JSON.stringify({realizada:value})});value?completed.add(code):completed.delete(code);section.querySelector('.task-status').textContent='Seguimiento guardado.';}catch(error){section.querySelector('.task-status').textContent=error.message;}finally{draw();}};
+  $('#event-tasks').append(section);draw();
 }
 const attendanceEditor=document.createElement('section');attendanceEditor.id='attendance-editor';attendanceEditor.hidden=true;
 const dateLabel=$('#attendance-page label');dateLabel.before(attendanceEditor);
