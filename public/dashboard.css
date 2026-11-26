@@ -85,6 +85,16 @@ small { color:var(--muted); font-size:.75rem; }
 .form-actions { position:sticky; bottom:0; background:white; padding:14px 0; }
 .empty-state { padding:40px; color:var(--muted); grid-column:1/-1; text-align:center; }
 button:focus-visible { outline:3px solid #77b89b; outline-offset:3px; }
+.quiet-actions { margin-top:32px; border-top:1px solid var(--line); padding-top:16px; color:var(--muted); font-size:.85rem; }
+.quiet-actions summary { cursor:pointer; }
+button.tertiary { background:transparent; border:1px solid var(--line); color:var(--muted); box-shadow:none; font-size:.85rem; }
+button.tertiary.danger { color:#9e3535; }
+.attendance-month { margin:18px 0; border:1px solid var(--line); border-radius:14px; padding:18px; }
+.attendance-month > summary { cursor:pointer; font-weight:700; text-transform:capitalize; }
+.attendance-month > summary span { color:var(--muted); font-weight:400; }
+.attendance-month-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-top:16px; }
+#attendance-history { display:block; }
+.attendance-month-lists .event-tile { min-width:0; width:100%; }
 @media(max-width:1000px) { .results.cards { grid-template-columns:repeat(3,minmax(0,1fr)); } .filters { grid-template-columns:repeat(3,1fr); } }
 @media(max-width:700px) { .results.cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } .student-card { padding:17px; } .filters { grid-template-columns:repeat(2,1fr); } .photo-editor { flex-wrap:wrap; } }
 @media(max-width:420px) { .results.cards { grid-template-columns:1fr; } .section-heading { align-items:flex-start; flex-direction:column; } }

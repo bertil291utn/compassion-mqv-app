@@ -86,7 +86,7 @@ async function openEvent(id){
   $('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
 }
 async function editEvent(event){
-  const people=await api('/api/beneficiaries');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));
+  const people=await api('/api/beneficiaries?estado=todos');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));
   const chosen=new Set(event.alumnos.map(r=>r.codigo_local));
   $('#events-content').innerHTML=`<form id="edit-event" class="event-card"><h3>Editar evento</h3><label for="edit-title">Título</label><input id="edit-title" name="nombre" required maxlength="200" value="${esc(event.nombre)}" /><label for="edit-description">Descripción</label><textarea id="edit-description" name="notas">${esc(event.notas)}</textarea>${eventTypeSelect('edit-type',event.tipo)}<h4>Participantes</h4><p>Al retirar a un alumno, su seguimiento se conserva para cuando lo vuelvas a añadir.</p><label for="edit-search">Buscar alumno</label><input id="edit-search" type="search" placeholder="Nombre o código" /><div class="attendance-actions"><button type="button" id="edit-all" class="secondary">Seleccionar todos</button><button type="button" id="edit-none" class="secondary">Desmarcar todos</button></div><p id="edit-count"></p><div id="edit-people"></div><div class="attendance-actions"><button type="submit">Guardar evento</button><button type="button" id="edit-cancel" class="secondary">Cancelar</button></div><p id="edit-message" role="status"></p></form>`;
   const visible=()=>people.filter(r=>searchText(r.codigo_local+' '+r.nombre_beneficiario).includes(searchText($('#edit-search').value)));
@@ -149,13 +149,22 @@ async function loadAttendance(){
 async function showAttendanceHistory(){
   ++version;attendanceDirty=false;selected.clear();savedSelection.clear();attendanceTab(true);
   const history=await api('/api/attendance');
-  $('#attendance-history').innerHTML=history.map(r=>`<button class="event-card event-tile" data-date="${r.fecha}"><strong>${r.fecha}</strong><p>${r.presentes.length} presentes</p><span>Ver lista →</span></button>`).join('')||'<p>Todavía no hay asistencias guardadas.</p>';
+  const months=new Map();
+  for(const row of history){const month=row.fecha.slice(0,7);if(!months.has(month))months.set(month,[]);months.get(month).push(row);}
+  $('#attendance-history').innerHTML=[...months].map(([month,rows],index)=>`<details class="attendance-month" ${index===0?'open':''}><summary>${esc(new Intl.DateTimeFormat('es-EC',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z')))} <span>· ${rows.length} ${rows.length===1?'lista':'listas'}</span></summary><div class="attendance-month-lists">${rows.map(r=>`<button class="event-card event-tile" data-date="${r.fecha}"><strong>${r.fecha}</strong><p>${r.presentes.length} presentes</p><span>Ver lista →</span></button>`).join('')}</div></details>`).join('')||'<p>Todavía no hay asistencias guardadas.</p>';
   $('#attendance-history').querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>viewAttendance(b.dataset.date).catch(e=>alert(e.message)));
 }
 async function viewAttendance(date){
-  const [people,day]=await Promise.all([api('/api/beneficiaries'),api('/api/attendance/'+date)]);
+  const [people,day]=await Promise.all([api('/api/beneficiaries?estado=todos'),api('/api/attendance/'+date)]);
   $('#attendance-history').innerHTML=`<article class="event-card"><h3>Asistencia del ${date}</h3><p>${day.presentes.length} presentes</p><div class="attendance-actions"><button id="edit-attendance">Editar lista</button><button id="back-attendance" class="secondary">Volver a listas</button></div>${people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local)).map(r=>`<p>${day.presentes.includes(r.codigo_local)?'✓ Presente':'— No asistió'} · ${esc(r.codigo_local)} · ${esc(r.nombre_beneficiario)}</p>`).join('')}</article>`;
   $('#edit-attendance').onclick=()=>startAttendance(date,true).catch(e=>alert(e.message));$('#back-attendance').onclick=()=>showAttendanceHistory();
+  $('#attendance-history article').insertAdjacentHTML('beforeend','<details class="secondary-details quiet-actions"><summary>Más opciones de esta lista</summary><p>La eliminación de esta lista no se puede deshacer.</p><button type="button" id="delete-attendance" class="tertiary danger">Eliminar lista</button><p id="delete-attendance-status" role="status"></p></details>');
+  $('#delete-attendance').onclick=async()=>{
+    if(!confirm(`¿Eliminar la lista de asistencia del ${date}? Se borrará el registro de esta fecha. Esta acción no se puede deshacer.`))return;
+    $('#delete-attendance').disabled=true;
+    try{await api('/api/attendance/'+date,{method:'DELETE'});await showAttendanceHistory();}
+    catch(e){$('#delete-attendance-status').textContent=e.message;$('#delete-attendance').disabled=false;}
+  };
 }
 async function startAttendance(date,editing){
   const token=++version;
@@ -164,7 +173,7 @@ async function startAttendance(date,editing){
   $('#attendance-editor-title').textContent=editing?'Editar lista guardada':'Nueva lista';
   $('#attendance-list').innerHTML='Cargando alumnos…';$('#attendance-save').disabled=true;
   $('#attendance-all').disabled=$('#attendance-none').disabled=true;
-  const [people,day]=await Promise.all([api('/api/beneficiaries'),api('/api/attendance/'+date)]);if(token!==version)return;
+  const [people,day]=await Promise.all([api('/api/beneficiaries'+(editing?'?estado=todos':'')),api('/api/attendance/'+date)]);if(token!==version)return;
   students=people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));attendanceDate=date;attendanceDirty=false;
   selected=new Set(editing?day.presentes:[]);savedSelection=new Set(selected);$('#attendance-search').value='';renderAttendance();
   if(!editing&&day.guardada){$('#attendance-list').innerHTML='<p>Ya hay una lista guardada para esta fecha.</p><button id="open-existing-attendance" class="secondary">Abrir lista existente</button>';$('#open-existing-attendance').onclick=()=>{attendanceTab(true);viewAttendance(date);};$('#attendance-status').textContent='Elige otra fecha o abre la lista existente para editarla.';return;}

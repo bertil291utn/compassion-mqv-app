@@ -56,7 +56,7 @@ for (const [column, type] of [
   ['genero', 'TEXT'], ['fecha_nacimiento', 'TEXT'], ['edad', 'INTEGER'], ['sede', 'TEXT'],
   ['institucion_educativa', 'TEXT'], ['telefono_beneficiario', 'TEXT'],
   ['representante_nombre', 'TEXT'], ['telefono_representante', 'TEXT'],
-  ['gps_latitud', 'REAL'], ['gps_longitud', 'REAL'], ['foto', 'TEXT'], ['lugar_vivienda', 'TEXT'], ['observaciones_personales', 'TEXT']
+  ['gps_latitud', 'REAL'], ['gps_longitud', 'REAL'], ['foto', 'TEXT'], ['lugar_vivienda', 'TEXT'], ['observaciones_personales', 'TEXT'], ['archivado', 'INTEGER NOT NULL DEFAULT 0']
 ]) {
   if (!beneficiaryColumns.has(column)) db.exec(`ALTER TABLE beneficiaries ADD COLUMN ${column} ${type}`);
 }
@@ -348,6 +348,10 @@ const server = createServer(async (request, response) => {
       const date=attendanceMatch[1];
       if(!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return json(response,400,{error:'Fecha inválida'});
       if(request.method==='GET') { const row=db.prepare('SELECT * FROM attendance WHERE fecha=?').get(date); return json(response,200,{fecha:date,guardada:!!row,presentes:row?JSON.parse(row.presentes):[]}); }
+      if(request.method==='DELETE') {
+        const result=db.prepare('DELETE FROM attendance WHERE fecha=?').run(date);
+        return result.changes ? json(response,200,{ok:true}) : json(response,404,{error:'Lista no encontrada'});
+      }
       if(request.method==='PUT' || request.method==='POST') {
         const body=await readJson(request); const valid=new Set(db.prepare('SELECT codigo_local FROM beneficiaries').all().map(r=>r.codigo_local));
         if(!Array.isArray(body.presentes)||body.presentes.some(c=>!valid.has(c))) return json(response,400,{error:'Selección inválida'});
@@ -367,6 +371,7 @@ const server = createServer(async (request, response) => {
       const query = String(url.searchParams.get('q') || '').trim();
       const needle = normalizeSearchText(query);
       const rows = db.prepare('SELECT * FROM beneficiaries ORDER BY nombre_beneficiario').all()
+        .filter(row => url.searchParams.get('estado')==='todos' || (url.searchParams.get('estado')==='archivado' ? row.archivado===1 : row.archivado===0))
         .filter((row) => !needle || normalizeSearchText(row.codigo_local).includes(needle) || normalizeSearchText(row.nombre_beneficiario).includes(needle));
       return json(response, 200, rows.map(present));
     }
@@ -381,6 +386,13 @@ const server = createServer(async (request, response) => {
       backup.tareas=db.prepare('SELECT * FROM event_tasks').all();backup.progreso_tareas=db.prepare('SELECT * FROM task_progress').all();
       response.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="mqv-respaldo-completo.json"','Cache-Control':'no-store'});
       return response.end(JSON.stringify(backup,null,2));
+    }
+    const archiveMatch=pathname.match(/^\/api\/beneficiaries\/([^/]+)\/archive$/);
+    if(archiveMatch && request.method==='PUT') {
+      const body=await readJson(request);
+      if(typeof body.archivado!=='boolean')return json(response,400,{error:'Estado inválido'});
+      const result=db.prepare('UPDATE beneficiaries SET archivado=?,updated_at=CURRENT_TIMESTAMP WHERE codigo_local=?').run(body.archivado?1:0,archiveMatch[1]);
+      return result.changes ? json(response,200,{ok:true}) : json(response,404,{error:'Beneficiario no encontrado'});
     }
     const beneficiaryMatch = pathname.match(/^\/api\/beneficiaries\/([^/]+)$/);
     if (beneficiaryMatch && request.method === 'GET') {

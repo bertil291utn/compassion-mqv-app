@@ -36,7 +36,7 @@ function avatar(record) {
   return record.foto ? `<img class="avatar" src="${escapeHtml(record.foto)}" alt="Foto de ${escapeHtml(record.nombre_beneficiario)}" />` : `<span class="avatar initials" aria-hidden="true">${escapeHtml(initials)}</span>`;
 }
 async function reloadRecords() {
-  allRecords = await api('/api/beneficiaries');
+  allRecords = await api('/api/beneficiaries?estado='+$('#student-state').value);
   allRecords.sort((a,b) => a.codigo_local.localeCompare(b.codigo_local, 'es', { numeric:true }));
   for (const [id, field] of [['housing','lugar_vivienda'],['level','nivel'],['gender','genero']]) {
     const previous = $('#'+id).value;
@@ -83,7 +83,7 @@ function buildInput(field, label, type, value) {
 async function openRecord(code) {
   dirty = false; photoDraft = null;
   activeCode = code; activeRecord = await api(`/api/beneficiaries/${code}`); const template = $('#detail-template').content.cloneNode(true); const detail = $('#detail'); detail.classList.remove('empty'); detail.replaceChildren(template);
-  $('#detail-code').textContent = activeRecord.codigo_local; $('#detail-name').textContent = activeRecord.nombre_beneficiario; $('#detail-level').textContent = activeRecord.nivel; $('#detail-support').textContent = `Apoyo ${money(activeRecord.apoyo_escolar_usd)}`;
+  $('#detail-code').textContent = activeRecord.codigo_local+(activeRecord.archivado?' · Archivado':''); $('#detail-name').textContent = activeRecord.nombre_beneficiario; $('#detail-level').textContent = activeRecord.nivel; $('#detail-support').textContent = `Apoyo ${money(activeRecord.apoyo_escolar_usd)}`;
   const counterpartDone = Number(activeRecord.contraparte_requerida_usd) === 0 || Number(activeRecord.contraparte_pagada) >= Number(activeRecord.contraparte_requerida_usd);
   $('#checklist-items').innerHTML = [
     check('Carta por hacer', activeRecord.carta_por_hacer === 'No', activeRecord.carta_por_hacer === 'Si' ? 'pendiente' : 'sin pendiente'),
@@ -129,6 +129,15 @@ async function openRecord(code) {
   if (!$('#student-dialog').open) $('#student-dialog').showModal();
   $('#beneficiary-form').addEventListener('submit', saveRecord); $('#save-counterpart').addEventListener('click', saveCounterpart); $('#deliver-ticket').addEventListener('click', () => deliver('ticket')); $('#deliver-shoes').addEventListener('click', () => deliver('zapatos'));
   detail.querySelectorAll(':scope > .secondary-details').forEach(section=>section.remove());
+  detail.insertAdjacentHTML('beforeend',`<details class="secondary-details quiet-actions"><summary>Administrar alumno</summary><p>Al archivar, se oculta del directorio activo y de las listas nuevas. Su ficha e historial se conservan.</p><button type="button" id="archive-student" class="tertiary">${activeRecord.archivado?'Reactivar alumno':'Archivar alumno'}</button><p id="archive-status" role="status"></p></details>`);
+  $('#archive-student').onclick=async()=>{
+    const archived=!!activeRecord.archivado;
+    if(dirty&&!confirm('Hay cambios sin guardar. ¿Descartarlos para continuar?'))return;
+    if(!confirm(`${archived?'¿Reactivar':'¿Archivar'} a ${activeRecord.nombre_beneficiario}?${archived?'':' Sus datos e historial se conservarán.'}`))return;
+    const button=$('#archive-student');button.disabled=true;
+    try{await api(`/api/beneficiaries/${activeCode}/archive`,{method:'PUT',body:JSON.stringify({archivado:!archived})});dirty=false;photoDraft=null;await reloadRecords();$('#student-dialog').close();}
+    catch(e){$('#archive-status').textContent=e.message;button.disabled=false;}
+  };
   search();
 }
 
@@ -184,5 +193,7 @@ for(const mode of ['cards','table']) $('#'+mode+'-view').addEventListener('click
 function closeDetail(){if(dirty&&!confirm('Hay cambios sin guardar. ¿Cerrar la ficha?'))return; $('#student-dialog').close();}
 $('#close-detail').addEventListener('click',closeDetail);
 $('#student-dialog').addEventListener('cancel',event=>{event.preventDefault();closeDetail();});
+$('.filter-disclosure .filters').insertAdjacentHTML('afterbegin','<div><label for="student-state">Mostrar alumnos</label><select id="student-state"><option value="activo">Activos</option><option value="archivado">Archivados</option></select></div>');
+$('#student-state').onchange=()=>reloadRecords().catch(e=>alert(e.message));
 Promise.all([loadSummary(), reloadRecords()]).catch((error) => { document.body.innerHTML = `<main><h1>No se pudo cargar la aplicación</h1><p>${escapeHtml(error.message)}</p></main>`; });
 export { fields, buildInput, api, escapeHtml };
