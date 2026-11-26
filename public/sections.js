@@ -17,7 +17,7 @@ for(const button of document.querySelectorAll('[data-page]')) button.addEventLis
 async function loadEvents(){
   const events=await api('/api/events');
   document.querySelectorAll('[data-event-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.eventTab===eventTab)));
-  $('#events-content').innerHTML=`<div class="event-cards">${events.filter(e=>e.estado===eventTab).map(e=>`<button class="event-card event-tile" data-event-id="${e.id}"><span class="event-badge">${e.estado==='activo'?'Activo':'Archivado'}${e.tipo==='cartas'?' · Cartas':''}</span><h3>${esc(e.nombre)}</h3><p>${esc(e.fecha_creacion)}${e.fecha_estimada?' · estimada':''}</p><p>${e.participantes} alumnos</p><span>Ver ficha →</span></button>`).join('')||'<p>No hay eventos en esta pestaña.</p>'}</div>`;
+  $('#events-content').innerHTML=`<div class="event-cards">${events.filter(e=>e.estado===eventTab).map(e=>`<button class="event-card event-tile" data-event-id="${e.id}"><span class="event-badge">${e.estado==='activo'?'Activo':'Archivado'}${e.tipo==='cartas'?' · Cartas':e.tipo==='oraciones'?' · Oraciones':''}</span><h3>${esc(e.nombre)}</h3><p>${esc(e.fecha_creacion)}${e.fecha_estimada?' · estimada':''}</p><p>${e.participantes} alumnos</p><span>Ver ficha →</span></button>`).join('')||'<p>No hay eventos en esta pestaña.</p>'}</div>`;
   document.querySelectorAll('[data-event-id]').forEach(b=>b.onclick=()=>openEvent(b.dataset.eventId).catch(e=>alert(e.message)));
 }
 document.querySelectorAll('[data-event-tab]').forEach(b=>b.onclick=()=>{if(!guard())return;eventDirty=false;eventTab=b.dataset.eventTab;loadEvents().catch(e=>alert(e.message));});
@@ -32,7 +32,7 @@ $('#event-create').onclick=async()=>{
     $('#new-event').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type=submit]');const data=new FormData(form);button.disabled=true;try{const result=await api('/api/events',{method:'POST',body:JSON.stringify({nombre:data.get('nombre'),notas:data.get('notas'),fecha:data.get('fecha'),tipo:data.get('tipo'),alumnos:data.getAll('alumnos')})});eventDirty=false;eventTab='activo';await openEvent(result.id);}catch(error){form.querySelector('[role=status]').textContent=error.message;}finally{button.disabled=false;}};
   }catch(e){alert(e.message);}
 };
-const eventTypeSelect=(id,value)=>`<label for="${id}">Tipo de evento</label><select id="${id}" name="tipo"><option value="general" ${value!=='cartas'?'selected':''}>General</option><option value="cartas" ${value==='cartas'?'selected':''}>Cartas</option></select>`;
+const eventTypeSelect=(id,value)=>`<label for="${id}">Tipo de evento</label><select id="${id}" name="tipo"><option value="general" ${value==='general'?'selected':''}>General</option><option value="cartas" ${value==='cartas'?'selected':''}>Cartas</option><option value="oraciones" ${value==='oraciones'?'selected':''}>Oraciones</option></select>`;
 const letterTypeSelect=(types,value)=>`<div class="field"><label for="tipo_carta">Tipo de carta</label><select id="tipo_carta" name="tipo_carta"><option value="">Sin tipo de carta</option>${types.map(t=>`<option value="${esc(t.clave)}" ${value===t.clave?'selected':''}>${esc(t.nombre)}</option>`).join('')}</select></div>`;
 async function openEvent(id){
   const event=await api('/api/events/'+id);
@@ -43,10 +43,12 @@ async function openEvent(id){
   $('#events-content').innerHTML=`<article class="event-card"><h3>${esc(event.nombre)}</h3><p>${esc(event.notas)}</p><p>Creación: 01/09/2026 · fecha estimada</p><p>${archived?'Archivado · solo consulta':'Activo · editable'} · ${event.alumnos.length} alumnos</p><button id="event-toggle" class="secondary">${archived?'Reactivar evento':'Archivar evento'}</button><div class="event-summary"><p>Apoyo económico: $${total('apoyo_escolar_usd').toFixed(2)}</p><p>Contraparte: $${total('contraparte_pagada').toFixed(2)} de $${total('contraparte_requerida_usd').toFixed(2)}</p><p>Tickets entregados: ${event.alumnos.filter(r=>r.datos.ticket_retirado==='Si').length} · Zapatos entregados: ${event.alumnos.filter(r=>r.datos.zapatos_retirados==='Si').length}</p></div><label for="event-search">Buscar participante</label><input id="event-search" placeholder="Nombre o código" /><div id="event-students"></div></article>`;
   $('#events-content').insertAdjacentHTML('afterbegin','<button id="event-back" class="secondary">← Volver a eventos</button>');
   $('#event-back').onclick=()=>{if(!guard())return;eventDirty=false;loadEvents();};
-  $('#events-content .event-card > p').textContent=`Notas generales del evento: ${event.notas || 'Sin notas'}`;
+  $('#events-content .event-card > p').textContent=event.tipo==='oraciones'?'Clasificación de oraciones según ACTS. La rúbrica y las recomendaciones están debajo de la tabla.':`Notas generales del evento: ${event.notas || 'Sin notas'}`;
   $('#events-content .event-card > p:nth-of-type(2)').textContent=`Fecha: ${event.fecha_creacion}${event.fecha_estimada?' · estimada':''}`;
   if(event.id!==1)$('.event-summary').hidden=true;
   if(!archived){$('#event-toggle').insertAdjacentHTML('beforebegin','<button id="event-edit">Editar evento</button> ');$('#event-edit').onclick=()=>{if(!guard())return;eventDirty=false;editEvent(event).catch(e=>alert(e.message));};}
+  const prayers=event.tipo==='oraciones';
+  if(prayers){$('#event-search').previousElementSibling.insertAdjacentHTML('beforebegin','<section id="prayer-ranking" class="task-panel"></section>');renderPrayerRanking(event);}
   if(event.tareas?.length){
     $('.event-summary').insertAdjacentHTML('afterend','<section id="event-tasks"></section>');
     for(const task of event.tareas)renderTask(task,event,archived,letterTypes&&task.nombre==='Carta completada'?letterName:null);
@@ -56,7 +58,8 @@ async function openEvent(id){
     const detail=document.createElement('details'); detail.className='secondary-details'; detail.dataset.search=(row.codigo_local+' '+row.nombre_beneficiario).toLowerCase();
     detail.innerHTML=`<summary>${esc(row.codigo_local)} · ${esc(row.nombre_beneficiario)}${letterTypes?` · <span class="letter-type">${esc(letterName(row.datos.tipo_carta))}</span>`:''}</summary><form><fieldset ${archived?'disabled':''}><legend>Apoyos, checklist y entregas</legend>${archived?'':'<div class="attendance-actions"><button type="button" data-delivery="ticket" class="secondary">Registrar entrega de ticket</button><button type="button" data-delivery="zapatos" class="secondary">Registrar entrega de zapatos</button></div>'}<div class="form-grid">${eventFields.map(([f,l,t])=>buildInput(f,l,t,row.datos[f])).join('')}</div>${archived?'':'<button type="submit">Guardar seguimiento</button>'}</fieldset><p role="status"></p></form>`;
     // Each form has unique label targets, while field names remain stable.
-    if(event.id!==1){detail.querySelector('legend').textContent='Observaciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=(letterTypes?letterTypeSelect(letterTypes,row.datos.tipo_carta):'')+buildInput('observaciones','Observaciones del alumno en este evento','textarea',row.datos.observaciones);}
+    if(prayers){detail.querySelector('legend').textContent='Oraciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=prayerForm(row.datos);}
+    else if(event.id!==1){detail.querySelector('legend').textContent='Observaciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=(letterTypes?letterTypeSelect(letterTypes,row.datos.tipo_carta):'')+buildInput('observaciones','Observaciones del alumno en este evento','textarea',row.datos.observaciones);}
     detail.querySelectorAll('[id]').forEach(el=>{const old=el.id;el.id=row.codigo_local+'-'+old;detail.querySelector(`label[for="${old}"]`)?.setAttribute('for',el.id);});
     detail.querySelector('form').oninput=()=>{detail.dataset.dirty='true';eventDirty=true;};
     detail.querySelector('form').onsubmit=async e=>{
@@ -66,6 +69,7 @@ async function openEvent(id){
         await api('/api/events/'+id+'/students/'+row.codigo_local,{method:'PUT',body:JSON.stringify(data)});
         row.datos={...row.datos,...data};
         if(letterTypes)detail.querySelector('.letter-type').textContent=letterName(row.datos.tipo_carta);
+        if(prayers){Object.assign(row.datos,(await api('/api/events/'+id)).alumnos.find(r=>r.codigo_local===row.codigo_local)?.datos);renderPrayerRanking(event);}
         $('.event-summary').innerHTML=`<p>Apoyo económico: $${total('apoyo_escolar_usd').toFixed(2)}</p><p>Contraparte: $${total('contraparte_pagada').toFixed(2)} de $${total('contraparte_requerida_usd').toFixed(2)}</p><p>Tickets entregados: ${event.alumnos.filter(r=>r.datos.ticket_retirado==='Si').length} · Zapatos entregados: ${event.alumnos.filter(r=>r.datos.zapatos_retirados==='Si').length}</p>`;
         detail.dataset.dirty='false';eventDirty=!!$('#event-students').querySelector('[data-dirty="true"]');detail.querySelector('[role=status]').textContent='Guardado.';
       }catch(error){detail.querySelector('[role=status]').textContent=error.message;}finally{save.disabled=false;}
@@ -84,6 +88,18 @@ async function openEvent(id){
     $('#event-students').append(detail);
   }
   $('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
+}
+const prayerMark=v=>v===''||v==null?'—':Number(v)===1?'✓':Number(v)===0.5?'½':Number(v)===0?'✗':String(v);
+const prayerNumber=v=>v===''||v==null?'—':String(v).replace('.',',');
+const prayerIcons={'Saben':'✅','A medias':'🟡','No saben':'🔴'};
+function renderPrayerRanking(event){
+  const rows=event.alumnos.filter(r=>r.datos.total_inicial!==''&&r.datos.total_inicial!=null).sort((a,b)=>b.datos.total_inicial-a.datos.total_inicial||a.nombre_beneficiario.localeCompare(b.nombre_beneficiario));
+  const acts=(d,p)=>['a','c','t','s'].map(k=>prayerMark(d[p+'_'+k])).join(' ');
+  $('#prayer-ranking').innerHTML=`<h3>Tabla de clasificación</h3><p>${rows.length} de ${event.alumnos.length} participantes con oración calificada. Categoría según la oración inicial: ✅ Saben = 4 a 5 · 🟡 A medias = 2,5 a 3,75 · 🔴 No saben = menos de 2,5.</p><div class="prayer-summary">${Object.entries(prayerIcons).map(([c,icon])=>{const names=rows.filter(r=>r.datos.categoria===c);return `<p><strong>${icon} ${c} (${names.length})</strong> ${names.map(r=>esc(r.nombre_beneficiario)).join(', ')||'—'}</p>`;}).join('')}</div><div class="table-scroll"><table class="prayer-table"><thead><tr><th>Alumno</th><th>Inicial A C T S</th><th>Orden</th><th>Coher.</th><th>Total inicial</th><th>Categoría</th><th>Corrección A C T S</th><th>Total corrección</th><th>Comentario</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.nombre_beneficiario)}</td><td>${acts(r.datos,'ini')}</td><td>${prayerNumber(r.datos.ini_orden)}</td><td>${prayerNumber(r.datos.ini_coherencia)}</td><td><strong>${prayerNumber(r.datos.total_inicial)}</strong></td><td>${prayerIcons[r.datos.categoria]||''} ${esc(r.datos.categoria)}</td><td>${acts(r.datos,'cor')}</td><td><strong>${prayerNumber(r.datos.total_correccion)}</strong></td><td>${esc(r.datos.comentario)}</td></tr>`).join('')||'<tr><td colspan="9">Todavía no hay oraciones calificadas.</td></tr>'}</tbody></table></div><p class="task-status">✓ = completo · ½ = parcial · ✗ = falta</p>${event.notas?`<details class="secondary-details"><summary>Rúbrica, patrones del grupo y recomendaciones</summary><div class="prayer-notes">${esc(event.notas)}</div></details>`:''}`;
+}
+function prayerForm(d){
+  const score=(f,l,max)=>`<div class="field"><label for="${f}">${l}</label><input id="${f}" name="${f}" type="number" min="0" max="${max}" step="${max===5?0.25:max===1?0.5:0.25}" value="${esc(d[f]??'')}" /></div>`;
+  return `${buildInput('oracion_inicial','Oración 1 (inicial, sin indicaciones)','textarea',d.oracion_inicial)}${buildInput('nota_hoja_inicial','Nota escrita en la hoja (inicial)','text',d.nota_hoja_inicial)}${buildInput('oracion_correccion','Oración 2 (corrección, con indicaciones)','textarea',d.oracion_correccion)}${buildInput('nota_hoja_correccion','Nota escrita en la hoja (corrección)','text',d.nota_hoja_correccion)}<h4 class="field full">Puntaje inicial · total ${prayerNumber(d.total_inicial)} ${d.categoria?'· '+prayerIcons[d.categoria]+' '+esc(d.categoria):''}</h4>${score('ini_a','A – Adoración',1)}${score('ini_c','C – Confesión',1)}${score('ini_t','T – Acción de gracias',1)}${score('ini_s','S – Súplica',1)}${score('ini_orden','Orden',0.5)}${score('ini_coherencia','Coherencia',0.5)}<h4 class="field full">Puntaje de la corrección</h4>${score('cor_a','A – Adoración',1)}${score('cor_c','C – Confesión',1)}${score('cor_t','T – Acción de gracias',1)}${score('cor_s','S – Súplica',1)}${score('total_correccion','Total corrección',5)}${buildInput('comentario','Comentario de la clasificación','textarea',d.comentario)}${buildInput('observaciones','Observaciones del alumno en este evento','textarea',d.observaciones)}`;
 }
 async function editEvent(event){
   const people=await api('/api/beneficiaries?estado=todos');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));

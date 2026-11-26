@@ -98,3 +98,9 @@ button.tertiary.danger { color:#9e3535; }
 @media(max-width:1000px) { .results.cards { grid-template-columns:repeat(3,minmax(0,1fr)); } .filters { grid-template-columns:repeat(3,1fr); } }
 @media(max-width:700px) { .results.cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } .student-card { padding:17px; } .filters { grid-template-columns:repeat(2,1fr); } .photo-editor { flex-wrap:wrap; } }
 @media(max-width:420px) { .results.cards { grid-template-columns:1fr; } .section-heading { align-items:flex-start; flex-direction:column; } }
+.table-scroll { overflow-x:auto; margin:12px 0; }
+.prayer-table { border-collapse:collapse; width:100%; min-width:900px; font-size:.9rem; background:#fff; }
+.prayer-table th, .prayer-table td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+.prayer-table th { background:#e7efeb; }
+.prayer-summary p { margin:4px 0; }
+.prayer-notes { white-space:pre-wrap; }

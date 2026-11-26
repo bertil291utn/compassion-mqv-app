@@ -77,5 +77,18 @@ try{
  assert.equal((await call(`/api/events/${letters.data.id}/tasks/${letterTask.id}/students/${code}`,{realizada:true})).status,200);
  assert.equal((await call('/api/events/'+letters.data.id)).data.tareas[0].progreso[0].realizada,1);
  assert.equal((await call('/api/events/'+created.data.id)).data.tareas.some(t=>t.nombre==='Carta completada'),false);
+ const prayer=await call('/api/events',{nombre:'Oraciones prueba',fecha:'2026-10-13',tipo:'oraciones',alumnos:[code]},'POST');
+ assert.equal(prayer.status,201);
+ const prayerPath='/api/events/'+prayer.data.id+'/students/'+code;
+ assert.equal((await call(prayerPath,{ini_a:'2'})).status,400);
+ assert.equal((await call(prayerPath,{ini_orden:'0,3'})).status,400);
+ assert.equal((await call(prayerPath,{oracion_inicial:'Gracias Señor',ini_a:'0,5',ini_c:'1',ini_t:'1',ini_s:'1',ini_orden:'0.5',ini_coherencia:'0.5',total_correccion:'4'})).status,200);
+ await call(prayerPath,{observaciones:'Solo nota'});
+ const prayed=(await call('/api/events/'+prayer.data.id)).data.alumnos[0].datos;
+ assert.equal(prayed.oracion_inicial,'Gracias Señor');assert.equal(prayed.total_inicial,4.5);assert.equal(prayed.categoria,'Saben');assert.equal(prayed.total_correccion,4);assert.equal(prayed.observaciones,'Solo nota');
+ await call(prayerPath,{ini_a:'',ini_c:'0',ini_t:'1',ini_s:'0.5',ini_orden:'0.5',ini_coherencia:'0.5'});
+ assert.equal((await call('/api/events/'+prayer.data.id)).data.alumnos[0].datos.categoria,'A medias');
+ await call(prayerPath,{ini_t:'0.5',ini_s:'0'});
+ assert.equal((await call('/api/events/'+prayer.data.id)).data.alumnos[0].datos.categoria,'No saben');
  console.log('PASS: migración 35 alumnos, bloqueo archivado, reactivación/edición, asistencia guardada/corregida, validaciones. Base real sin cambios.');
 }finally{await new Promise(resolve=>server.close(resolve));db.close();}

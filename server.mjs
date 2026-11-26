@@ -216,7 +216,26 @@ db.exec('CREATE TABLE IF NOT EXISTS letter_types(clave TEXT PRIMARY KEY, nombre 
 const letterTypeInsert=db.prepare('INSERT OR IGNORE INTO letter_types VALUES (?,?,?)');
 [['programada','Programada'],['respuesta','Respuesta'],['salida','Salida'],['regalo_grande','Regalo grande'],['regalo_pequeno','Regalo pequeño']].forEach(([clave,nombre],i)=>letterTypeInsert.run(clave,nombre,i+1));
 for(const row of db.prepare('SELECT id,nombre FROM events').all())if(normalizeSearchText(row.nombre).replace(/\s/g,'')==='cartas13noviembre')db.prepare("UPDATE events SET tipo='cartas' WHERE id=?").run(row.id);
-const eventTypes=['general','cartas'];
+const eventTypes=['general','cartas','oraciones'];
+// Eventos de oraciones: texto de cada oración y puntajes ACTS. El total inicial y la categoría se calculan aquí.
+const prayerTextFields=['oracion_inicial','oracion_correccion','nota_hoja_inicial','nota_hoja_correccion','comentario'];
+const prayerScoreFields={ini_a:1,ini_c:1,ini_t:1,ini_s:1,ini_orden:0.5,ini_coherencia:0.5,cor_a:1,cor_c:1,cor_t:1,cor_s:1,total_correccion:5};
+const prayerInitialParts=['ini_a','ini_c','ini_t','ini_s','ini_orden','ini_coherencia'];
+function prayerData(previous,body){
+  const datos={};
+  for(const f of prayerTextFields)datos[f]=String(body[f]??previous[f]??'').trim();
+  for(const [f,max] of Object.entries(prayerScoreFields)){
+    const raw=String(body[f]??previous[f]??'').trim().replace(',','.');
+    if(raw===''){datos[f]='';continue;}
+    const n=Number(raw);
+    if(!Number.isFinite(n)||n<0||n>max||Math.round(n*4)!==n*4)throw Object.assign(new Error('Puntaje fuera de rango: '+f),{status:400});
+    datos[f]=n;
+  }
+  const scored=prayerInitialParts.filter(f=>datos[f]!=='');
+  datos.total_inicial=scored.length?prayerInitialParts.reduce((n,f)=>n+Number(datos[f]||0),0):'';
+  datos.categoria=datos.total_inicial===''?'':datos.total_inicial>=4?'Saben':datos.total_inicial>=2.5?'A medias':'No saben';
+  return datos;
+}
 // Cada evento de cartas lleva una tarea para marcar qué cartas están completas.
 const letterTaskName='Carta completada';
 const ensureLetterTask=id=>db.prepare('INSERT OR IGNORE INTO event_tasks(event_id,nombre) VALUES (?,?)').run(id,letterTaskName);
@@ -336,6 +355,9 @@ const server = createServer(async (request, response) => {
             const letterType=String(body.tipo_carta??previous.tipo_carta??'');
             if(letterType&&!db.prepare('SELECT clave FROM letter_types WHERE clave=?').get(letterType))return json(response,400,{error:'Tipo de carta inválido'});
             datos.tipo_carta=letterType;
+          }
+          if(event.tipo==='oraciones'){
+            try{Object.assign(datos,prayerData(previous,body));}catch(error){if(error.status)return json(response,400,{error:error.message});throw error;}
           }
           db.prepare('UPDATE event_students SET datos=? WHERE event_id=? AND codigo_local=?').run(JSON.stringify(datos),event.id,eventMatch[2]);
         }
