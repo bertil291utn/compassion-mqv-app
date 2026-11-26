@@ -98,9 +98,57 @@ button.tertiary.danger { color:#9e3535; }
 @media(max-width:1000px) { .results.cards { grid-template-columns:repeat(3,minmax(0,1fr)); } .filters { grid-template-columns:repeat(3,1fr); } }
 @media(max-width:700px) { .results.cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } .student-card { padding:17px; } .filters { grid-template-columns:repeat(2,1fr); } .photo-editor { flex-wrap:wrap; } }
 @media(max-width:420px) { .results.cards { grid-template-columns:1fr; } .section-heading { align-items:flex-start; flex-direction:column; } }
-.table-scroll { overflow-x:auto; margin:12px 0; }
-.prayer-table { border-collapse:collapse; width:100%; min-width:900px; font-size:.9rem; background:#fff; }
-.prayer-table th, .prayer-table td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
-.prayer-table th { background:#e7efeb; }
-.prayer-summary p { margin:4px 0; }
-.prayer-notes { white-space:pre-wrap; }
+#prayer-ranking { margin:22px 0; padding:22px; background:#fff; border:1px solid var(--line); border-radius:16px; --good:#1f7a55; --good-bg:#e3f3ea; --warn:#a86a0c; --warn-bg:#fdf1d8; --bad:#b23b3b; --bad-bg:#fbe5e3; --none:#a3b2ac; --none-bg:#eef2f0; }
+.prayer-head { margin-bottom:18px; } .prayer-head h3 { margin-bottom:4px; font-size:1.1rem; } .prayer-lead { margin:0; color:var(--muted); font-size:.88rem; } .prayer-lead strong { color:var(--ink); }
+.prayer-swatch { display:inline-block; flex:none; width:10px; height:10px; border-radius:3px; background:var(--none); } .prayer-swatch.good { background:var(--good); } .prayer-swatch.warn { background:var(--warn); } .prayer-swatch.bad { background:var(--bad); } .prayer-swatch.full { background:var(--accent); } .prayer-swatch.half { background:#9fd0b9; } .prayer-swatch.miss { background:#e6ede9; }
+.prayer-summary { display:grid; grid-template-columns:1.15fr 1.25fr 1fr; margin-bottom:22px; border-block:1px solid var(--line); }
+.prayer-block { padding:18px 22px; min-width:0; } .prayer-block + .prayer-block { border-left:1px solid var(--line); } .prayer-block:first-child { padding-left:0; } .prayer-block:last-child { padding-right:0; }
+.prayer-block h4 { margin:0 0 14px; font-size:.86rem; font-weight:750; }
+.prayer-proportion { display:flex; gap:2px; height:12px; margin-bottom:12px; border-radius:6px; overflow:hidden; } .prayer-proportion span { min-width:4px; }
+.prayer-proportion .good { background:var(--good); } .prayer-proportion .warn { background:var(--warn); } .prayer-proportion .bad { background:var(--bad); } .prayer-proportion .none { background:var(--none); opacity:.5; }
+.prayer-cats { display:grid; gap:2px; }
+.prayer-cat { display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; min-height:0; padding:7px 8px; margin:0 -8px; width:calc(100% + 16px); border-radius:8px; background:transparent; color:var(--ink); font-weight:600; text-align:left; }
+.prayer-cat span { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; } .prayer-cat small { color:var(--muted); font-weight:500; font-size:.76rem; } .prayer-cat strong { font-size:1rem; font-variant-numeric:tabular-nums; }
+.prayer-cat:hover { background:#f0f6f2; filter:none; } .prayer-cat[aria-pressed="true"] { background:var(--accent-light); box-shadow:inset 0 0 0 1.5px var(--accent); } .prayer-cat:focus-visible { outline:3px solid #8fd3b5; outline-offset:1px; }
+.prayer-acts { list-style:none; margin:0; padding:0; display:grid; gap:9px; }
+.prayer-acts li { display:grid; grid-template-columns:150px minmax(60px,1fr) 44px; gap:12px; align-items:center; font-size:.85rem; }
+.prayer-acts-name { display:flex; align-items:center; gap:8px; white-space:nowrap; } .prayer-acts-name b { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:5px; background:#e7efeb; font-size:.72rem; }
+.prayer-acts li.weak .prayer-acts-name b { background:var(--bad-bg); color:#8a2626; } .prayer-acts li.weak .prayer-acts-name { font-weight:700; }
+.prayer-meter { display:flex; height:8px; border-radius:4px; background:#e6ede9; overflow:hidden; } .prayer-meter .full { background:var(--accent); } .prayer-meter .half { background:#9fd0b9; }
+.prayer-acts-n { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; } .prayer-acts-n strong { color:var(--ink); }
+.prayer-key { display:flex; align-items:center; gap:6px; margin:12px 0 0; color:var(--muted); font-size:.76rem; } .prayer-key .prayer-swatch:not(:first-child) { margin-left:8px; }
+.prayer-insight { margin:10px 0 0; font-size:.85rem; color:#8a2626; }
+.prayer-delta { display:flex; align-items:baseline; gap:10px; margin:0 0 4px; font-variant-numeric:tabular-nums; } .prayer-delta span { font-size:1.35rem; color:var(--muted); font-weight:600; } .prayer-delta strong { font-size:2rem; line-height:1; color:var(--accent); }
+.prayer-moves { list-style:none; display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 0; padding:0; font-size:.82rem; color:var(--muted); } .prayer-moves li { padding:4px 9px; border-radius:20px; background:#f0f6f2; } .prayer-moves strong { color:var(--ink); font-variant-numeric:tabular-nums; }
+.prayer-legend { margin:0; padding-bottom:11px; color:var(--muted); font-size:.82rem; display:flex; flex-wrap:wrap; align-items:center; gap:10px; } .prayer-legend strong { color:var(--ink); } .prayer-legend button { min-height:0; padding:4px 8px; }
+.prayer-row > summary { display:grid; grid-template-columns:minmax(0,1fr) 130px 96px; gap:14px; align-items:center; padding:11px 14px; cursor:pointer; list-style:none; } .prayer-row > summary::-webkit-details-marker { display:none; }
+.prayer-row > summary:hover { background:#f7faf8; border-radius:12px; } .prayer-row > summary:focus-visible { outline:3px solid #8fd3b5; border-radius:12px; }
+.prayer-name { font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prayer-tag { display:inline-flex; align-items:center; gap:7px; font-size:.8rem; color:var(--muted); font-weight:600; } .prayer-tag.good { color:#15563f; } .prayer-tag.warn { color:#7a4c06; } .prayer-tag.bad { color:#8a2626; }
+.prayer-score { display:flex; justify-content:flex-end; align-items:baseline; gap:6px; font-variant-numeric:tabular-nums; } .prayer-score strong { font-size:1rem; } .prayer-score span { color:var(--muted); font-size:.85rem; }
+.prayer-pending > summary { display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; padding:8px 0; color:var(--muted); }
+.prayer-toolbar { display:grid; grid-template-columns:minmax(200px,320px) 1fr; gap:14px; align-items:end; margin-bottom:10px; } .prayer-toolbar label { margin:0; } .prayer-toolbar input { margin-top:6px; }
+.prayer-list { display:grid; gap:6px; }
+.prayer-row { background:#fff; border:1px solid var(--line); border-radius:12px; } .prayer-row[open] { border-color:#9ec7b4; box-shadow:0 3px 12px #17332a12; }
+.prayer-pills { display:inline-flex; gap:3px; } .prayer-pill { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:6px; font-size:.75rem; font-weight:800; border:1.5px solid var(--accent); color:var(--accent); background:#fff; }
+.prayer-pill.full { background:var(--accent); color:#fff; } .prayer-pill.half { background:linear-gradient(135deg,var(--accent) 50%,#fff 50%); color:var(--ink); text-shadow:0 0 3px #fff; } .prayer-pill.empty { border-style:dashed; border-color:#b8ccc3; color:#9aaba4; }
+.prayer-muted { color:var(--muted); font-size:.85rem; }
+.prayer-detail { padding:4px 14px 14px; border-top:1px solid var(--line); }
+.prayer-sheets { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px; }
+.prayer-sheet { display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; padding:14px; } .prayer-sheet.yellow { background:#fff8dc; border-color:#efdf9f; } .prayer-sheet.white { background:#fff; }
+.prayer-sheet header { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:.85rem; } .prayer-sheet header span { color:var(--muted); }
+.prayer-sheet blockquote { flex:1; margin:10px 0; padding-left:12px; border-left:3px solid #c9d8d1; font-family:Georgia,"Times New Roman",serif; font-size:1rem; line-height:1.6; white-space:pre-wrap; }
+.prayer-sheet.yellow blockquote { border-left-color:#d8bd55; }
+.prayer-sheet footer { display:flex; justify-content:space-between; align-items:center; font-size:.85rem; color:var(--muted); } .prayer-sheet footer strong { color:var(--ink); }
+.prayer-missing { flex:1; color:var(--muted); font-style:italic; margin:10px 0; }
+.prayer-comment { margin:12px 0 6px; padding:10px 12px; background:#f0f6f2; border-radius:10px; } .prayer-obs { font-size:.85rem; color:var(--muted); margin:6px 0; }
+.prayer-detail-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; color:var(--muted); }
+.prayer-edit { margin-top:12px; } .prayer-edit h4 { margin:8px 0 0; }
+.prayer-pending { margin-top:14px; } .prayer-pending > summary { cursor:pointer; font-weight:700; padding:8px 0; color:var(--muted); }
+.prayer-rubric { margin-top:16px; } .prayer-rubric h4 { margin:14px 0 6px; font-size:.8rem; letter-spacing:.06em; color:var(--muted); } .prayer-rubric ul { margin:0; padding-left:20px; } .prayer-rubric li,.prayer-rubric p { font-size:.9rem; margin:4px 0; }
+@media (max-width:900px) { .prayer-summary { grid-template-columns:1fr 1fr; } .prayer-block:nth-child(3) { grid-column:1/-1; border-left:0; border-top:1px solid var(--line); padding-left:0; } }
+@media (max-width:760px) {
+  #prayer-ranking { padding:16px; } .prayer-toolbar { grid-template-columns:1fr; } .prayer-sheets { grid-template-columns:1fr; }
+  .prayer-summary { grid-template-columns:1fr; } .prayer-block { padding:16px 0; } .prayer-block + .prayer-block { border-left:0; border-top:1px solid var(--line); }
+  .prayer-row > summary { grid-template-columns:minmax(0,1fr) auto; } .prayer-row > summary .prayer-tag { grid-row:2; } .prayer-row > summary .prayer-score { grid-row:1/3; grid-column:2; }
+}

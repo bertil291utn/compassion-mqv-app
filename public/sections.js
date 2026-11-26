@@ -48,18 +48,17 @@ async function openEvent(id){
   if(event.id!==1)$('.event-summary').hidden=true;
   if(!archived){$('#event-toggle').insertAdjacentHTML('beforebegin','<button id="event-edit">Editar evento</button> ');$('#event-edit').onclick=()=>{if(!guard())return;eventDirty=false;editEvent(event).catch(e=>alert(e.message));};}
   const prayers=event.tipo==='oraciones';
-  if(prayers){$('#event-search').previousElementSibling.insertAdjacentHTML('beforebegin','<section id="prayer-ranking" class="task-panel"></section>');renderPrayerRanking(event);}
+  if(prayers){$('#event-search').previousElementSibling.insertAdjacentHTML('beforebegin','<section id="prayer-ranking"></section>');$('#event-search').previousElementSibling.remove();$('#event-search').remove();renderPrayerRanking(event,archived);}
   if(event.tareas?.length){
     $('.event-summary').insertAdjacentHTML('afterend','<section id="event-tasks"></section>');
     for(const task of event.tareas)renderTask(task,event,archived,letterTypes&&task.nombre==='Carta completada'?letterName:null);
   }
   $('#event-toggle').onclick=async()=>{if(!guard()||!confirm(archived?'¿Reactivar este evento para editar?':'¿Archivar y bloquear la edición?'))return; try{await api('/api/events/'+id,{method:'PUT',body:JSON.stringify({estado:archived?'activo':'archivado'})});eventDirty=false;eventTab=archived?'activo':'archivado';await loadEvents();}catch(e){alert(e.message);}};
-  for(const row of event.alumnos){
+  for(const row of prayers?[]:event.alumnos){
     const detail=document.createElement('details'); detail.className='secondary-details'; detail.dataset.search=(row.codigo_local+' '+row.nombre_beneficiario).toLowerCase();
     detail.innerHTML=`<summary>${esc(row.codigo_local)} · ${esc(row.nombre_beneficiario)}${letterTypes?` · <span class="letter-type">${esc(letterName(row.datos.tipo_carta))}</span>`:''}</summary><form><fieldset ${archived?'disabled':''}><legend>Apoyos, checklist y entregas</legend>${archived?'':'<div class="attendance-actions"><button type="button" data-delivery="ticket" class="secondary">Registrar entrega de ticket</button><button type="button" data-delivery="zapatos" class="secondary">Registrar entrega de zapatos</button></div>'}<div class="form-grid">${eventFields.map(([f,l,t])=>buildInput(f,l,t,row.datos[f])).join('')}</div>${archived?'':'<button type="submit">Guardar seguimiento</button>'}</fieldset><p role="status"></p></form>`;
     // Each form has unique label targets, while field names remain stable.
-    if(prayers){detail.querySelector('legend').textContent='Oraciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=prayerForm(row.datos);}
-    else if(event.id!==1){detail.querySelector('legend').textContent='Observaciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=(letterTypes?letterTypeSelect(letterTypes,row.datos.tipo_carta):'')+buildInput('observaciones','Observaciones del alumno en este evento','textarea',row.datos.observaciones);}
+    if(event.id!==1){detail.querySelector('legend').textContent='Observaciones del participante';detail.querySelector('.attendance-actions')?.remove();detail.querySelector('.form-grid').innerHTML=(letterTypes?letterTypeSelect(letterTypes,row.datos.tipo_carta):'')+buildInput('observaciones','Observaciones del alumno en este evento','textarea',row.datos.observaciones);}
     detail.querySelectorAll('[id]').forEach(el=>{const old=el.id;el.id=row.codigo_local+'-'+old;detail.querySelector(`label[for="${old}"]`)?.setAttribute('for',el.id);});
     detail.querySelector('form').oninput=()=>{detail.dataset.dirty='true';eventDirty=true;};
     detail.querySelector('form').onsubmit=async e=>{
@@ -69,7 +68,6 @@ async function openEvent(id){
         await api('/api/events/'+id+'/students/'+row.codigo_local,{method:'PUT',body:JSON.stringify(data)});
         row.datos={...row.datos,...data};
         if(letterTypes)detail.querySelector('.letter-type').textContent=letterName(row.datos.tipo_carta);
-        if(prayers){Object.assign(row.datos,(await api('/api/events/'+id)).alumnos.find(r=>r.codigo_local===row.codigo_local)?.datos);renderPrayerRanking(event);}
         $('.event-summary').innerHTML=`<p>Apoyo económico: $${total('apoyo_escolar_usd').toFixed(2)}</p><p>Contraparte: $${total('contraparte_pagada').toFixed(2)} de $${total('contraparte_requerida_usd').toFixed(2)}</p><p>Tickets entregados: ${event.alumnos.filter(r=>r.datos.ticket_retirado==='Si').length} · Zapatos entregados: ${event.alumnos.filter(r=>r.datos.zapatos_retirados==='Si').length}</p>`;
         detail.dataset.dirty='false';eventDirty=!!$('#event-students').querySelector('[data-dirty="true"]');detail.querySelector('[role=status]').textContent='Guardado.';
       }catch(error){detail.querySelector('[role=status]').textContent=error.message;}finally{save.disabled=false;}
@@ -87,19 +85,81 @@ async function openEvent(id){
     });
     $('#event-students').append(detail);
   }
-  $('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
+  if(!prayers)$('#event-search').oninput=e=>{for(const detail of $('#event-students').children)detail.hidden=!detail.dataset.search.includes(e.target.value.toLowerCase());};
 }
-const prayerMark=v=>v===''||v==null?'—':Number(v)===1?'✓':Number(v)===0.5?'½':Number(v)===0?'✗':String(v);
+// Vista de oraciones: resumen por categoría, lista antes→después y ficha con las dos oraciones.
 const prayerNumber=v=>v===''||v==null?'—':String(v).replace('.',',');
-const prayerIcons={'Saben':'✅','A medias':'🟡','No saben':'🔴'};
-function renderPrayerRanking(event){
-  const rows=event.alumnos.filter(r=>r.datos.total_inicial!==''&&r.datos.total_inicial!=null).sort((a,b)=>b.datos.total_inicial-a.datos.total_inicial||a.nombre_beneficiario.localeCompare(b.nombre_beneficiario));
-  const acts=(d,p)=>['a','c','t','s'].map(k=>prayerMark(d[p+'_'+k])).join(' ');
-  $('#prayer-ranking').innerHTML=`<h3>Tabla de clasificación</h3><p>${rows.length} de ${event.alumnos.length} participantes con oración calificada. Categoría según la oración inicial: ✅ Saben = 4 a 5 · 🟡 A medias = 2,5 a 3,75 · 🔴 No saben = menos de 2,5.</p><div class="prayer-summary">${Object.entries(prayerIcons).map(([c,icon])=>{const names=rows.filter(r=>r.datos.categoria===c);return `<p><strong>${icon} ${c} (${names.length})</strong> ${names.map(r=>esc(r.nombre_beneficiario)).join(', ')||'—'}</p>`;}).join('')}</div><div class="table-scroll"><table class="prayer-table"><thead><tr><th>Alumno</th><th>Inicial A C T S</th><th>Orden</th><th>Coher.</th><th>Total inicial</th><th>Categoría</th><th>Corrección A C T S</th><th>Total corrección</th><th>Comentario</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.nombre_beneficiario)}</td><td>${acts(r.datos,'ini')}</td><td>${prayerNumber(r.datos.ini_orden)}</td><td>${prayerNumber(r.datos.ini_coherencia)}</td><td><strong>${prayerNumber(r.datos.total_inicial)}</strong></td><td>${prayerIcons[r.datos.categoria]||''} ${esc(r.datos.categoria)}</td><td>${acts(r.datos,'cor')}</td><td><strong>${prayerNumber(r.datos.total_correccion)}</strong></td><td>${esc(r.datos.comentario)}</td></tr>`).join('')||'<tr><td colspan="9">Todavía no hay oraciones calificadas.</td></tr>'}</tbody></table></div><p class="task-status">✓ = completo · ½ = parcial · ✗ = falta</p>${event.notas?`<details class="secondary-details"><summary>Rúbrica, patrones del grupo y recomendaciones</summary><div class="prayer-notes">${esc(event.notas)}</div></details>`:''}`;
+const prayerHas=v=>v!==''&&v!=null;
+const prayerCategories=[['Saben','✅','4 a 5','good'],['A medias','🟡','2,5 a 3,75','warn'],['No saben','🔴','menos de 2,5','bad'],['Sin oración','⚪','sin calificar','none']];
+const prayerLetters=[['a','A','Adoración'],['c','C','Confesión'],['t','T','Acción de gracias'],['s','S','Súplica']];
+const shortName=name=>{const p=String(name).trim().split(/\s+/);return p.length>=4?p[0]+' '+p[p.length-2]:p.slice(0,2).join(' ');};
+const prayerPills=(d,prefix)=>`<span class="prayer-pills">${prayerLetters.map(([k,l,n])=>{const v=d[prefix+'_'+k],state=!prayerHas(v)?'empty':Number(v)>=1?'full':Number(v)>0?'half':'empty',word=!prayerHas(v)?'sin dato':Number(v)>=1?'completo':Number(v)>0?'parcial':'falta';return `<span class="prayer-pill ${state}" title="${n}: ${word}" aria-label="${n}: ${word}">${l}</span>`;}).join('')}</span>`;
+const prayerCategory=r=>prayerHas(r.datos.total_inicial)?r.datos.categoria:'Sin oración';
+const prayerTag=c=>{const [name,,,tone]=prayerCategories.find(x=>x[0]===c)||prayerCategories[3];return `<span class="prayer-tag ${tone}"><i class="prayer-swatch ${tone}"></i>${esc(name)}</span>`;};
+const prayerScore=d=>{const b=prayerHas(d.total_correccion);return `<span class="prayer-score" aria-label="Inicial ${prayerNumber(d.total_inicial)}${b?', corrección '+prayerNumber(d.total_correccion):''} de 5"><strong>${prayerNumber(d.total_inicial)}</strong>${b?`<span>→ ${prayerNumber(d.total_correccion)}</span>`:''}</span>`;};
+const prayerAvg=(list,key)=>list.length?Math.round(list.reduce((n,r)=>n+Number(r.datos[key]),0)/list.length*10)/10:'';
+function prayerSummary(ranked,count,state){
+  const n=ranked.length,pct=v=>n?v/n*100:0;
+  const acts=prayerLetters.map(([k,l,name])=>{let full=0,half=0;for(const r of ranked){const v=r.datos['ini_'+k];if(!prayerHas(v))continue;Number(v)>=1?full++:Number(v)>0&&half++;}return {l,name,full,half,miss:n-full-half};});
+  const weakest=[...acts].sort((a,b)=>b.miss-a.miss||a.full-b.full)[0];
+  const corr=ranked.filter(r=>prayerHas(r.datos.total_correccion)),diff=r=>Number(r.datos.total_correccion)-Number(r.datos.total_inicial);
+  const up=corr.filter(r=>diff(r)>0).length,same=corr.filter(r=>diff(r)===0).length,down=corr.length-up-same;
+  const cats=`<section class="prayer-block"><h4>Categorías</h4>
+    <div class="prayer-proportion" role="img" aria-label="${prayerCategories.map(([c])=>`${c}: ${count(c)}`).join(', ')}">${prayerCategories.filter(([c])=>count(c)).map(([c,,,tone])=>`<span class="${tone}" style="flex:${count(c)}" title="${c}: ${count(c)}"></span>`).join('')}</div>
+    <div class="prayer-cats">${prayerCategories.map(([c,,range,tone])=>`<button type="button" class="prayer-cat" data-filter="${c}" aria-pressed="${state.filter===c}" title="Filtrar: ${c}"><i class="prayer-swatch ${tone}"></i><span>${c}<small>${range}</small></span><strong>${count(c)}</strong></button>`).join('')}</div></section>`;
+  const parts=`<section class="prayer-block"><h4>Partes ACTS en la oración inicial</h4>${n?`
+    <ul class="prayer-acts">${acts.map(a=>`<li${a===weakest&&a.miss?' class="weak"':''}><span class="prayer-acts-name"><b>${a.l}</b>${a.name}</span><span class="prayer-meter" role="img" aria-label="${a.name}: ${a.full} completa, ${a.half} parcial, ${a.miss} falta"><i class="full" style="width:${pct(a.full)}%"></i><i class="half" style="width:${pct(a.half)}%"></i></span><span class="prayer-acts-n"><strong>${a.full}</strong>/${n}</span></li>`).join('')}</ul>
+    <p class="prayer-key"><i class="prayer-swatch full"></i>completa <i class="prayer-swatch half"></i>parcial <i class="prayer-swatch miss"></i>falta</p>
+    ${weakest.miss?`<p class="prayer-insight">Lo que más falta: <strong>${weakest.name}</strong> (${weakest.miss} de ${n} sin ella)</p>`:''}`:'<p class="prayer-muted">Aún no hay oraciones calificadas.</p>'}</section>`;
+  const better=`<section class="prayer-block"><h4>Mejora tras corrección</h4>${corr.length?`
+    <p class="prayer-delta"><span>${prayerNumber(prayerAvg(corr,'total_inicial'))}</span><span aria-hidden="true">→</span><strong>${prayerNumber(prayerAvg(corr,'total_correccion'))}</strong></p>
+    <p class="prayer-muted">Promedio sobre 5 de los ${corr.length} con corrección</p>
+    <ul class="prayer-moves"><li><strong>${up}</strong> mejoraron</li><li><strong>${same}</strong> igual</li><li><strong>${down}</strong> bajaron</li></ul>`:'<p class="prayer-muted">Aún no hay correcciones calificadas.</p>'}</section>`;
+  return `<div class="prayer-summary">${cats}${parts}${better}</div>`;
+}
+const prayerNotes=text=>String(text||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>/^[•-] /.test(l)?`<li>${esc(l.slice(2))}</li>`:l===l.toUpperCase()&&/[A-ZÁÉÍÓÚ]/.test(l)?`<h4>${esc(l)}</h4>`:`<p>${esc(l)}</p>`).join('').replace(/(<li>.*?<\/li>)+/g,m=>`<ul>${m}</ul>`);
+function prayerSheet(title,tone,text,note,d,prefix,total){
+  return `<article class="prayer-sheet ${tone}"><header><strong>${title}</strong>${note?`<span>Nota en la hoja: ${esc(note)}</span>`:''}</header>${text?`<blockquote>${esc(text)}</blockquote>`:'<p class="prayer-missing">No aparece en la foto.</p>'}<footer>${prayerPills(d,prefix)}<span>Total <strong>${prayerNumber(total)}</strong></span></footer></article>`;
+}
+function renderPrayerRanking(event,archived){
+  const root=$('#prayer-ranking'),state=root.prayerState||(root.prayerState={filter:'',query:'',open:new Set(),editing:''});
+  const ranked=event.alumnos.filter(r=>prayerHas(r.datos.total_inicial)).sort((a,b)=>b.datos.total_inicial-a.datos.total_inicial||(Number(b.datos.total_correccion)||0)-(Number(a.datos.total_correccion)||0)||a.nombre_beneficiario.localeCompare(b.nombre_beneficiario));
+  const pending=event.alumnos.filter(r=>!prayerHas(r.datos.total_inicial));
+  const count=c=>event.alumnos.filter(r=>prayerCategory(r)===c).length,total=event.alumnos.length||1;
+  const matches=r=>(!state.filter||prayerCategory(r)===state.filter)&&searchText(r.codigo_local+' '+r.nombre_beneficiario).includes(searchText(state.query));
+  const row=r=>{
+    const d=r.datos,code=r.codigo_local,editing=state.editing===code;
+    const body=editing?`<form class="prayer-edit"><div class="form-grid">${prayerForm(d)}</div><div class="attendance-actions"><button type="submit">Guardar</button><button type="button" class="secondary" data-cancel>Cancelar</button></div><p role="status"></p></form>`:`<div class="prayer-sheets">${prayerSheet('Inicial · hoja amarilla','yellow',d.oracion_inicial,d.nota_hoja_inicial,d,'ini',d.total_inicial)}${prayerSheet('Corrección · hoja blanca','white',d.oracion_correccion,d.nota_hoja_correccion,d,'cor',d.total_correccion)}</div>${d.comentario?`<p class="prayer-comment">💬 ${esc(d.comentario)}</p>`:''}${d.observaciones?`<p class="prayer-obs"><strong>Observaciones:</strong> ${esc(d.observaciones)}</p>`:''}<div class="prayer-detail-foot"><small>${esc(code)} · ${esc(r.nombre_beneficiario)}</small>${archived?'':'<button type="button" class="secondary" data-edit>Editar</button>'}</div>`;
+    const graded=prayerHas(d.total_inicial);
+    return `<details class="prayer-row" data-code="${esc(code)}" ${state.open.has(code)||editing?'open':''}><summary><span class="prayer-name">${esc(shortName(r.nombre_beneficiario))}</span>${prayerTag(prayerCategory(r))}${graded?prayerScore(d):'<span class="prayer-score prayer-muted">—</span>'}</summary><div class="prayer-detail">${body}</div></details>`;
+  };
+  const visible=ranked.filter(matches),visiblePending=pending.filter(matches);
+  root.innerHTML=`<header class="prayer-head"><h3>Clasificación de oraciones</h3><p class="prayer-lead"><strong>${ranked.length} de ${event.alumnos.length}</strong> con oración calificada · la categoría se decide con la oración inicial, sin indicaciones</p></header>
+  ${prayerSummary(ranked,count,state)}
+  <div class="prayer-toolbar"><label>Buscar alumno<input type="search" placeholder="Nombre o código" value="${esc(state.query)}" /></label><p class="prayer-legend">Puntaje sobre 5: <strong>inicial</strong> → corrección${state.filter?` <button type="button" class="tertiary" data-clear>Quitar filtro «${esc(state.filter)}»</button>`:''}</p></div>
+  <div class="prayer-list">${visible.map(row).join('')||(visiblePending.length?'':'<p class="prayer-muted">No hay alumnos con este filtro.</p>')}</div>
+  ${visiblePending.length?`<details class="prayer-pending" ${state.filter==='Sin oración'||state.query?'open':''}><summary><i class="prayer-swatch none"></i>Sin oración (${visiblePending.length})</summary><div class="prayer-list">${visiblePending.map(row).join('')}</div></details>`:''}
+  ${event.notas?`<details class="secondary-details prayer-rubric"><summary>Rúbrica, patrones del grupo y recomendaciones</summary>${prayerNotes(event.notas)}</details>`:''}`;
+  const redraw=()=>renderPrayerRanking(event,archived);
+  root.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{state.filter=state.filter===b.dataset.filter?'':b.dataset.filter;redraw();});
+  root.querySelector('[data-clear]')?.addEventListener('click',()=>{state.filter='';redraw();});
+  const search=root.querySelector('input[type=search]');search.oninput=()=>{state.query=search.value;redraw();const again=$('#prayer-ranking input[type=search]');again.focus();again.setSelectionRange(again.value.length,again.value.length);};
+  root.querySelectorAll('.prayer-row').forEach(detail=>{
+    const code=detail.dataset.code,r=event.alumnos.find(x=>x.codigo_local===code);
+    detail.ontoggle=()=>{detail.open?state.open.add(code):state.open.delete(code);};
+    detail.querySelector('[data-edit]')?.addEventListener('click',()=>{if(state.editing&&!guard())return;eventDirty=false;state.editing=code;redraw();});
+    const form=detail.querySelector('form');if(!form)return;
+    form.querySelectorAll('[id]').forEach(el=>{const old=el.id;el.id=code+'-'+old;form.querySelector(`label[for="${old}"]`)?.setAttribute('for',el.id);});
+    form.oninput=()=>{eventDirty=true;};
+    form.querySelector('[data-cancel]').onclick=()=>{if(!guard())return;eventDirty=false;state.editing='';redraw();};
+    form.onsubmit=async e=>{e.preventDefault();const save=form.querySelector('[type=submit]');save.disabled=true;
+      try{await api(`/api/events/${event.id}/students/${code}`,{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(form)))});r.datos=(await api('/api/events/'+event.id)).alumnos.find(x=>x.codigo_local===code).datos;eventDirty=false;state.editing='';state.open.add(code);redraw();}
+      catch(error){form.querySelector('[role=status]').textContent=error.message;save.disabled=false;}};
+  });
 }
 function prayerForm(d){
   const score=(f,l,max)=>`<div class="field"><label for="${f}">${l}</label><input id="${f}" name="${f}" type="number" min="0" max="${max}" step="${max===5?0.25:max===1?0.5:0.25}" value="${esc(d[f]??'')}" /></div>`;
-  return `${buildInput('oracion_inicial','Oración 1 (inicial, sin indicaciones)','textarea',d.oracion_inicial)}${buildInput('nota_hoja_inicial','Nota escrita en la hoja (inicial)','text',d.nota_hoja_inicial)}${buildInput('oracion_correccion','Oración 2 (corrección, con indicaciones)','textarea',d.oracion_correccion)}${buildInput('nota_hoja_correccion','Nota escrita en la hoja (corrección)','text',d.nota_hoja_correccion)}<h4 class="field full">Puntaje inicial · total ${prayerNumber(d.total_inicial)} ${d.categoria?'· '+prayerIcons[d.categoria]+' '+esc(d.categoria):''}</h4>${score('ini_a','A – Adoración',1)}${score('ini_c','C – Confesión',1)}${score('ini_t','T – Acción de gracias',1)}${score('ini_s','S – Súplica',1)}${score('ini_orden','Orden',0.5)}${score('ini_coherencia','Coherencia',0.5)}<h4 class="field full">Puntaje de la corrección</h4>${score('cor_a','A – Adoración',1)}${score('cor_c','C – Confesión',1)}${score('cor_t','T – Acción de gracias',1)}${score('cor_s','S – Súplica',1)}${score('total_correccion','Total corrección',5)}${buildInput('comentario','Comentario de la clasificación','textarea',d.comentario)}${buildInput('observaciones','Observaciones del alumno en este evento','textarea',d.observaciones)}`;
+  return `${buildInput('oracion_inicial','Oración 1 (inicial, sin indicaciones)','textarea',d.oracion_inicial)}${buildInput('nota_hoja_inicial','Nota escrita en la hoja (inicial)','text',d.nota_hoja_inicial)}${buildInput('oracion_correccion','Oración 2 (corrección, con indicaciones)','textarea',d.oracion_correccion)}${buildInput('nota_hoja_correccion','Nota escrita en la hoja (corrección)','text',d.nota_hoja_correccion)}<h4 class="field full">Puntaje inicial · total ${prayerNumber(d.total_inicial)} ${d.categoria?'· '+prayerTag(d.categoria):''}</h4>${score('ini_a','A – Adoración',1)}${score('ini_c','C – Confesión',1)}${score('ini_t','T – Acción de gracias',1)}${score('ini_s','S – Súplica',1)}${score('ini_orden','Orden',0.5)}${score('ini_coherencia','Coherencia',0.5)}<h4 class="field full">Puntaje de la corrección</h4>${score('cor_a','A – Adoración',1)}${score('cor_c','C – Confesión',1)}${score('cor_t','T – Acción de gracias',1)}${score('cor_s','S – Súplica',1)}${score('total_correccion','Total corrección',5)}${buildInput('comentario','Comentario de la clasificación','textarea',d.comentario)}${buildInput('observaciones','Observaciones del alumno en este evento','textarea',d.observaciones)}`;
 }
 async function editEvent(event){
   const people=await api('/api/beneficiaries?estado=todos');people.sort((a,b)=>a.codigo_local.localeCompare(b.codigo_local));
